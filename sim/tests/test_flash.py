@@ -110,6 +110,13 @@ class FlashTest(FlashTestCase):
 
         self.assertEqual(outcome["result"].booted_crc, zlib.crc32(self.new))
 
+    def testImageWithoutTheMarkerIsNotSent(self):
+        with self.open_port() as port:
+            with self.assertRaisesRegex(FlashError, "not a lights board image"):
+                flash_image(port, self.new.replace(b"EDU450-LIGHTS", b"SOMETHING-ELSE"), log=QUIET)
+
+        self.assertEqual((self.log_dir / "installed.bin").read_bytes(), self.old)
+
     def testDifferentResidentStageIsRefusedAndTheOldImageKept(self):
         changed = bytearray(self.new)
         changed[100] ^= 1

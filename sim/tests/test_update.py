@@ -17,6 +17,7 @@ from edu450_lights.flash import (  # noqa: E402
     FRAME_ABORT,
     FRAME_COMMIT,
     FRAME_DATA,
+    IMAGE_MARKER,
     RESIDENT_BYTES,
     encode_frame,
     image_frames,
@@ -34,8 +35,8 @@ def make_images(seed: int = 3) -> tuple[bytes, bytes]:
     """An installed image and an update with the same resident 12 kB (boot2 + OTA stage) and a new app."""
     generator = random.Random(seed)
     resident = bytes(generator.randrange(256) for _ in range(RESIDENT_BYTES))
-    old = resident + bytes(generator.randrange(256) for _ in range(30000))
-    new = resident + bytes(generator.randrange(256) for _ in range(41000))
+    old = resident + IMAGE_MARKER + b"2 old" + bytes(generator.randrange(256) for _ in range(30000))
+    new = resident + IMAGE_MARKER + b"2 new" + bytes(generator.randrange(256) for _ in range(41000))
     return old, new
 
 

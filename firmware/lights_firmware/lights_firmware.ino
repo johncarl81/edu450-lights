@@ -49,6 +49,12 @@
 
 extern uint8_t __flash_binary_end;
 
+#define STRINGIFY(value) #value
+#define TO_STRING(value) STRINGIFY(value)
+
+// edu450-lights flash only sends images containing this marker, and the build time gives every build its own CRC32.
+const char IMAGE_MARKER[] = "EDU450-LIGHTS fw=" TO_STRING(FIRMWARE_VERSION) " built " __DATE__ " " __TIME__;
+
 PIO lightsPio = pio0;
 uint profiledMachine;
 uint statusMachine;
@@ -182,6 +188,8 @@ void runUpdate() {
 }
 
 void setup() {
+  // Keeps the marker through --gc-sections without changing any behaviour.
+  asm volatile("" : : "r"(IMAGE_MARKER));
   rp2040.wdt_begin(WATCHDOG_MS);
   pinMode(POWER_GOOD_PIN, INPUT);
   imageCrc = crc32Continue(0, (const uint8_t *) XIP_BASE, (uint32_t) &__flash_binary_end - XIP_BASE);

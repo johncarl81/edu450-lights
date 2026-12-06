@@ -7,6 +7,7 @@ colours exactly as it does for the host build's PIO words. Times are simulated m
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 import tempfile
@@ -55,3 +56,35 @@ def run_emulator(duration_ms: int, sends: list[tuple[float, bytes]]) -> dict:
                                     {arm: list(decoder.leds) for arm, decoder in decoders.items()}))
     output["decoded"] = frames
     return output
+
+
+INTERACTIVE_SCRIPT = EMULATOR_DIR / "run_interactive.mjs"
+
+
+class EmulatedBoardPort:
+    """The emulated board as a serial port (write/read), for edu450_lights.flash.flash_image. close() is a power
+    cut: the emulator writes its flash to flash_out and stops."""
+
+    def __init__(self, firmware: Path, flash_out: Path, power_cut: tuple[int, int] | None = None):
+        """power_cut (boot, erases): cut the power after that many flash erases in that boot (1 = power-up)."""
+        self.flash_out = flash_out
+        cut = [f"{power_cut[0]}:{power_cut[1]}"] if power_cut else []
+        self._process = subprocess.Popen(["node", str(INTERACTIVE_SCRIPT), str(firmware), str(flash_out)] + cut,
+                                         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        os.set_blocking(self._process.stdout.fileno(), False)
+
+    def write(self, data: bytes) -> int:
+        self._process.stdin.write(data)
+        self._process.stdin.flush()
+        return len(data)
+
+    def read(self, size: int) -> bytes:
+        try:
+            return os.read(self._process.stdout.fileno(), size) or b""
+        except BlockingIOError:
+            return b""
+
+    def close(self) -> str:
+        self._process.stdin.close()
+        self._process.wait(timeout=EMULATOR_TIMEOUT_S)
+        return self._process.stderr.read().decode()

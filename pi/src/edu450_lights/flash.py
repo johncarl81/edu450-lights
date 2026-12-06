@@ -49,6 +49,9 @@ MAX_ATTEMPTS = 8
 # `edu450-lights run` checks the lock at least every 0.5 s; give it time to close the port.
 LINK_RELEASE_S = 1.0
 
+# Compiled into every lights board image (lights_firmware.ino); anything else is refused.
+IMAGE_MARKER = b"EDU450-LIGHTS fw="
+
 FLASH_BASE = 0x10000000
 UF2_MAGIC_START0 = 0x0A324655
 UF2_MAGIC_START1 = 0x9E5D5157
@@ -141,12 +144,13 @@ class BoardPort:
         return found
 
 
-def exchange(board: BoardPort, frame_type: int, sequence: int, payload: bytes) -> tuple[str, int]:
+def exchange(board: BoardPort, frame_type: int, sequence: int, payload: bytes,
+             timeout_scale: float = 1.0) -> tuple[str, int]:
     """Send one frame until it is ACKed. Returns the ACK line and how many resends it took."""
     encoded = encode_frame(frame_type, sequence, payload)
     for attempt in range(MAX_ATTEMPTS):
         board.write(encoded)
-        reply = board.wait_for(("ACK", "NAK"), REPLY_TIMEOUT_S)
+        reply = board.wait_for(("ACK", "NAK"), REPLY_TIMEOUT_S * timeout_scale)
         if reply is not None:
             fields = reply.split(" ", 2)
             if fields[0] == "ACK" and int(fields[1]) == sequence:
@@ -157,30 +161,34 @@ def exchange(board: BoardPort, frame_type: int, sequence: int, payload: bytes) -
     raise FlashError(f"frame {sequence}: no ACK after {MAX_ATTEMPTS} attempts")
 
 
-def enter_update_mode(board: BoardPort, recover: bool) -> None:
+def enter_update_mode(board: BoardPort, recover: bool, timeout_scale: float = 1.0) -> None:
     if recover:
-        if board.wait_for(("BOOT",), RECOVER_TIMEOUT_S) is None:
+        if board.wait_for(("BOOT",), RECOVER_TIMEOUT_S * timeout_scale) is None:
             raise FlashError(f"no BOOT line from the board within {RECOVER_TIMEOUT_S:.0f} s; power-cycle it")
     board.send_line("U")
-    reply = board.wait_for(("UPDATE READY", "ERR"), READY_TIMEOUT_S)
+    reply = board.wait_for(("UPDATE READY", "ERR"), READY_TIMEOUT_S * timeout_scale)
     if reply is None:
         raise FlashError("the board did not answer U; is it powered, and is anything else using the port?")
     if reply.startswith("ERR"):
         raise FlashError(f"the board refused U ({reply}): its firmware predates serial updates; flash it over USB")
 
 
-def flash_image(port, image: bytes, recover: bool = False, log: Callable[[str], None] = print) -> FlashResult:
-    """The whole update over an open serial port. Raises FlashError if the board is left on its old firmware."""
+def flash_image(port, image: bytes, recover: bool = False, log: Callable[[str], None] = print,
+                timeout_scale: float = 1.0) -> FlashResult:
+    """The whole update over an open serial port. Raises FlashError if the board is left on its old firmware.
+    timeout_scale stretches every timeout, for a board slower than real time (the emulator)."""
     if len(image) <= RESIDENT_BYTES:
         raise FlashError(f"{len(image)} bytes is too small for a firmware image")
+    if IMAGE_MARKER not in image:
+        raise FlashError("not a lights board image (no EDU450-LIGHTS marker); refusing to send it")
     started = time.monotonic()
     board = BoardPort(port, log)
-    enter_update_mode(board, recover)
+    enter_update_mode(board, recover, timeout_scale)
     frames = image_frames(image)
     image_crc = zlib.crc32(image)
     resends = 0
     for frame_type, sequence, payload in frames:
-        reply, attempts = exchange(board, frame_type, sequence, payload)
+        reply, attempts = exchange(board, frame_type, sequence, payload, timeout_scale)
         resends += attempts
         if frame_type == FRAME_DATA and sequence % 16 == 0:
             log(f"sent {min(sequence * CHUNK_BYTES, len(image))} / {len(image)} bytes")
@@ -189,7 +197,7 @@ def flash_image(port, image: bytes, recover: bool = False, log: Callable[[str], 
     log(f"staged and verified, CRC32 {image_crc:08X}; committing")
     # The board reboots as soon as it has answered, so a lost ACK here is normal: the BOOT line decides.
     board.write(encode_frame(FRAME_COMMIT, len(frames)))
-    boot = board.wait_for(("BOOT",), BOOT_TIMEOUT_S)
+    boot = board.wait_for(("BOOT",), BOOT_TIMEOUT_S * timeout_scale)
     if boot is None:
         raise FlashError("the board did not boot after COMMIT; it will install the image on its next power-up")
     booted_crc = int(boot.split("img=")[1], 16)
