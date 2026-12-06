@@ -1,0 +1,37 @@
+# Paths kept from drone_test (git filter-repo --paths-from-file): first the paths to keep, then where
+# they land here. Renames apply in order, so the sim/ rule must come before the firmware/ rule.
+hardware/lights_firmware/sim/
+hardware/lights_firmware/
+hardware/lights_power_board/
+hardware/nav_lights/
+hardware/profiled_gate_test/
+src/arm_lights.py
+src/cube_state.py
+src/lights_flash.py
+src/board_lock.py
+tests/test_arm_lights.py
+tests/test_cube_state.py
+tests/test_lights_emulator.py
+tests/test_lights_end_to_end.py
+tests/test_lights_firmware.py
+tests/test_lights_flash.py
+tests/test_lights_scenario.py
+tests/test_lights_update.py
+
+hardware/lights_firmware/sim/==>sim/
+hardware/lights_firmware/==>firmware/
+hardware/lights_power_board/==>hardware/
+hardware/nav_lights/==>hardware/prototypes/nav_lights/
+hardware/profiled_gate_test/==>hardware/prototypes/profiled_gate_test/
+src/arm_lights.py==>pi/src/edu450_lights/scenes.py
+src/cube_state.py==>pi/src/edu450_lights/mavlink_state.py
+src/lights_flash.py==>pi/src/edu450_lights/flash.py
+src/board_lock.py==>pi/src/edu450_lights/board_lock.py
+tests/test_arm_lights.py==>pi/tests/test_scenes.py
+tests/test_cube_state.py==>pi/tests/test_mavlink_state.py
+tests/test_lights_emulator.py==>sim/tests/test_emulator.py
+tests/test_lights_end_to_end.py==>sim/tests/test_end_to_end.py
+tests/test_lights_firmware.py==>sim/tests/test_firmware.py
+tests/test_lights_flash.py==>sim/tests/test_flash.py
+tests/test_lights_scenario.py==>sim/tests/test_scenario.py
+tests/test_lights_update.py==>sim/tests/test_update.py

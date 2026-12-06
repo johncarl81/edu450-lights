@@ -1,0 +1,12 @@
+# Text rewrites applied to every file and commit message in the imported history
+# (git filter-repo --replace-text / --replace-message). Literal, applied in order.
+hardware/lights_firmware/sim/==>sim/
+hardware/lights_firmware/sim==>sim
+hardware/lights_firmware/==>firmware/
+hardware/lights_firmware==>firmware
+hardware/lights_power_board/==>hardware/
+hardware/lights_power_board==>hardware
+~/dev/swarmling/renders/==>docs/renders/
+~/dev/drone_test/==>../drone_test/
+Path.home() / "dev" / "swarmling" / "renders"==>Path(__file__).resolve().parents[1] / "docs" / "renders"
+~/Downloads/drone-renders/==>docs/renders/
