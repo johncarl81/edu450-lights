@@ -1,0 +1,32 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+.pytest_cache/
+build/
+dist/
+
+# PlatformIO: build output and the toolchain (PLATFORMIO_CORE_DIR=$PWD/.pio-core)
+.pio/
+.pio-core
+.pio-core/
+
+# Host build of the firmware, emulator dependencies and boot ROM cache
+firmware/host/build/
+firmware/emu/node_modules
+firmware/emu/.cache
+
+# Simulator runs
+sim/runs/
+
+# KiCad
+*.kicad_prl
+fp-info-cache
+*-backups/
+
+# Editors
+.idea/
+.vscode/
+*.swp
+pi/uv.lock
