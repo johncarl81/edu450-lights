@@ -4,11 +4,12 @@ pins out, decoded and checked against the protocol reference. About 40 s; needs 
 
 import math
 import unittest
+import zlib
 
 import pytest
 
 
-from emulator import emulator_available, run_emulator  # noqa: E402
+from emulator import FIRMWARE_UF2, emulator_available, run_emulator  # noqa: E402
 from reference import ReferenceBoard, colors_match, with_checksum  # noqa: E402
 
 from edu450_lights.scenes import ArmStatus, NavScheme, scene_for  # noqa: E402
@@ -19,14 +20,17 @@ if not emulator_available():
 UART_BYTE_MS = 10 / 115200 * 1000
 ARMED = with_checksum(scene_for(ArmStatus.ARMED, NavScheme.FREEFLY).line(40)).encode()
 BATTERY_LOW = with_checksum(scene_for(ArmStatus.BATTERY_LOW, NavScheme.FREEFLY).line(40)).encode()
+# The board prints BOOT and listens for an update request for BOOT_WINDOW_MS before it starts rendering, so
+# everything is sent after that window.
+BOOT_WINDOW_MS = 500
 SENDS = [
-    (500.0, ARMED),
-    (1100.0, b"\xff\x13noise\x00 C ALL 0000FF"),
-    (1200.0, with_checksum("?").encode()),
-    (2200.0, BATTERY_LOW),
-    (2600.0, with_checksum("CLK 250").encode()),
+    (1100.0, ARMED),
+    (1700.0, b"\xff\x13noise\x00 C ALL 0000FF"),
+    (1800.0, with_checksum("?").encode()),
+    (2800.0, BATTERY_LOW),
+    (3200.0, with_checksum("CLK 250").encode()),
 ]
-DURATION_MS = 3000
+DURATION_MS = 3600
 
 
 @pytest.mark.slow
@@ -38,12 +42,17 @@ class EmulatedFirmwareTest(unittest.TestCase):
         cls.frames = cls.output["decoded"]
 
     def testRepliesToEveryLine(self):
-        replies = self.output["replies"].splitlines()
+        boot, *replies = self.output["replies"].splitlines()
+
+        self.assertEqual(boot, f"BOOT fw=2 img={zlib.crc32(FIRMWARE_UF2.with_suffix('.bin').read_bytes()):08X}")
 
         self.assertEqual(replies[0], "OK")
         self.assertTrue(replies[1].startswith("ERR 7"), replies)
-        self.assertRegex(replies[2], r"^OK fw=2 L=40 clk=400 pg=\d up=1 img=[0-9A-F]{8}$")
+        self.assertRegex(replies[2], rf"^OK fw=2 L=40 clk=400 pg=\d up=1 img={boot.split('img=')[1]}$")
         self.assertEqual(replies[3:], ["OK", "OK"])
+
+    def testRenderingStartsAfterTheBootWindow(self):
+        self.assertGreaterEqual(self.frames[0].start_ms, BOOT_WINDOW_MS)
 
     def testArmsDarkUntilFirstCommand(self):
         before = [frame for frame in self.frames if frame.start_ms < SENDS[0][0]]
@@ -73,7 +82,7 @@ class EmulatedFirmwareTest(unittest.TestCase):
         self.assertTrue(all(frame.arms["FR"][0] == (0, 102, 0) for frame in armed))
 
     def testAnimatedSceneRefreshesAtOneHundredHertz(self):
-        armed = [frame.start_ms for frame in self.frames if 600 < frame.start_ms < 1000]
+        armed = [frame.start_ms for frame in self.frames if 1200 < frame.start_ms < 1600]
 
         self.assertAlmostEqual((armed[-1] - armed[0]) / (len(armed) - 1), 10.0, delta=0.3)
 
