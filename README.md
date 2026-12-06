@@ -29,8 +29,8 @@ extension](docs/renders/board_bottom.png)
 
 *Underside: the 5 V / 5 A and 5 V / 2 A buck regulators, and the POWER2 backup-power connector.*
 
-![The board fitted under a 4-in-1 ESC in the EDU-450 frame, seen from the rear quarter, with the UART, USB-C,
-BOOTSEL, POWER2 and arm-light leads labelled](docs/renders/board_in_frame.png)
+![The board fitted under a 4-in-1 ESC in the EDU-450 frame, seen from the rear quarter, with the Pi UART,
+USB-C, BOOTSEL, POWER2 and the ESC labelled; the arm-light leads run from each arm tube straight into the board](docs/renders/board_in_frame.png)
 
 *In the frame, under a 30.5 mm 4-in-1 ESC: everything you plug in is reachable from the rear.*
 
