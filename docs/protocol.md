@@ -1,13 +1,15 @@
 # Protocol: companion computer → board
 
-The firmware is a renderer. It parses command lines and draws them on the arm lights. It has no watchdog, no vehicle
-logic and no state beyond the current pattern of each LED. What the lights mean is decided by the sender
+The firmware is a renderer. It parses command lines and draws them on the arm lights. It has no timeout on the link
+(a silent sender leaves the last scene showing), no vehicle logic and no state beyond the current pattern of each
+LED. Its only watchdog guards its own main loop. What the lights mean is decided by the sender
 (`edu450-lights run`, [`pi/src/edu450_lights/scenes.py`](../pi/src/edu450_lights/scenes.py)).
 
 ## Link
 
 - J4, 3.3 V UART, **115200 8N1**. On a Raspberry Pi: UART3, `/dev/ttyAMA3`.
-- ASCII lines ending in `\n`, at most **250 characters** including the checksum.
+- ASCII lines ending in `\n`, at most **250 characters** including the checksum. Spaces or a CR after the 250th
+  character don't count.
 - **Checksum.** Every line ends in `*HH`, NMEA style: the XOR of all the bytes before the last `*`, as two hex
   digits (either case). Spaces or a CR may follow it. Lines without one are rejected (a bench build can accept them:
   `-DALLOW_LINES_WITHOUT_CHECKSUM=1`; don't fly it).
@@ -27,9 +29,17 @@ logic and no state beyond the current pattern of each LED. What the lights mean 
 | 7 | bad character |
 | 8 | bad checksum |
 | 9 | missing checksum |
+| 10 | no command (`*00`, or only `;` before the checksum) |
 
-At boot the firmware also prints `BOOT fw=<version> img=<CRC32>`, then for 500 ms only parses lines, so an update
-can start before anything is drawn ([firmware updates](flashing.md)).
+**What the checksum can't catch.** XOR is cheap and catches every single-bit error, but not every lost-byte error:
+dropping two identical bytes (a UART overrun loses contiguous bytes) leaves the XOR unchanged, so `L 100` can arrive
+as `L 1`. The sender's full refresh every 2 s puts any such line right within 2 s. A CRC-8 would close this; it is
+not worth a protocol change while the refresh bounds the damage.
+
+At boot the firmware sends every LED dark (all 16 an arm can have, whatever `N` says), prints
+`BOOT fw=<version> img=<CRC32> len=<bytes>` (the CRC covers the first `len` bytes of flash, the firmware's own
+binary), then for 500 ms only parses lines, so an update can start before anything is drawn
+([firmware updates](flashing.md)). When `N` shrinks, the next frame sends the dropped LEDs dark once.
 
 ## Targets and colours
 

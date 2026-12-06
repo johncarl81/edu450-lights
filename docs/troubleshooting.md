@@ -32,6 +32,7 @@ is unpowered, J4 pin 2 (board → Pi) is open, or `--port` is wrong. It logs aga
 | 7 | bad character | binary noise on the line |
 | 8 | bad checksum | line damaged on the wire, or a hand-made checksum is wrong |
 | 9 | missing checksum | typed without `*HH`: use `edu450-lights send`, which adds it |
+| 10 | no command | nothing but `;` before the checksum |
 
 **"Checksum?"** Every line ends in `*HH`: the XOR of all bytes before the `*`, as two hex digits. It stops noise on
 the long wire from changing a colour. `edu450-lights send` and `run` add it; for a shell, see

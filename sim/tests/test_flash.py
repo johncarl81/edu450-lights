@@ -14,13 +14,24 @@ import serial
 
 
 from board import HostBoard, build_host, read_board_log  # noqa: E402
+from profiled_decoder import arm_shows  # noqa: E402
 
 from edu450_lights.board_lock import hold_board  # noqa: E402
-from edu450_lights.flash import FRAME_DATA, FlashError, flash_image, update_board  # noqa: E402
+from edu450_lights.flash import (  # noqa: E402
+    FRAME_COMMIT,
+    FRAME_DATA,
+    BoardPort,
+    FlashError,
+    flash_image,
+    load_image,
+    parse_boot,
+    parse_reply,
+    update_board,
+)
 from edu450_lights.link import ArmLightLink  # noqa: E402
 from edu450_lights.protocol import BAUD  # noqa: E402
 from edu450_lights.scenes import ArmStatus, NavScheme, scene_for  # noqa: E402
-from test_update import make_images  # noqa: E402
+from test_update import make_images, make_uf2  # noqa: E402
 
 if shutil.which("make") is None or shutil.which("g++") is None:
     raise unittest.SkipTest("the host build needs make and g++")
@@ -55,6 +66,42 @@ class LossyPort:
         for line in lines:
             self._lines += 1
             if self._lines % self._drop_every != 0:
+                kept.append(line + b"\n")
+        return b"".join(kept)
+
+
+def load_image_bytes(uf2: bytes, directory: Path) -> bytes:
+    path = directory / "firmware.uf2"
+    path.write_bytes(uf2)
+    return load_image(path)
+
+
+class CommitTrouble:
+    """A serial port on which the first COMMIT frame is corrupted, or its ACK lost."""
+
+    def __init__(self, port, corrupt_commit: bool = False, drop_commit_ack: bool = False):
+        self._port = port
+        self._corrupt = corrupt_commit
+        self._drop_ack = drop_commit_ack
+        self._commit_sequence = None
+        self._partial = b""
+
+    def write(self, data: bytes) -> int:
+        if data[:2] == b"\xa5\x5a" and data[2] == FRAME_COMMIT:
+            self._commit_sequence = int.from_bytes(data[3:5], "little")
+            if self._corrupt:
+                self._corrupt = False
+                data = data[:5] + bytes([data[5] ^ 1]) + data[6:]
+        return self._port.write(data)
+
+    def read(self, size: int) -> bytes:
+        self._partial += self._port.read(size)
+        *lines, self._partial = self._partial.split(b"\n")
+        kept = []
+        for line in lines:
+            if self._drop_ack and self._commit_sequence is not None and line == f"ACK {self._commit_sequence}".encode():
+                self._drop_ack = False
+            else:
                 kept.append(line + b"\n")
         return b"".join(kept)
 
@@ -110,6 +157,46 @@ class FlashTest(FlashTestCase):
 
         self.assertEqual(outcome["result"].booted_crc, zlib.crc32(self.new))
 
+    def testPicotoolPaddedUf2IsCheckedAgainstTheBinaryLength(self):
+        padded = load_image_bytes(make_uf2(self.new), self.log_dir)
+
+        with self.open_port() as port:
+            result = flash_image(port, padded, log=QUIET)
+
+        self.assertGreater(len(padded), len(self.new))
+        self.assertEqual(result.booted_crc, zlib.crc32(self.new))
+
+    def testCorruptedCommitIsResent(self):
+        with self.open_port() as port:
+            result = flash_image(CommitTrouble(port, corrupt_commit=True), self.new, log=QUIET)
+
+        self.assertEqual(result.booted_crc, zlib.crc32(self.new))
+
+    def testLostCommitAckStillFinishesOnTheBootLine(self):
+        with self.open_port() as port:
+            result = flash_image(CommitTrouble(port, drop_commit_ack=True), self.new, log=QUIET)
+
+        self.assertEqual(result.booted_crc, zlib.crc32(self.new))
+
+    def testFatalRejectionAbortsTheBoardAtOnce(self):
+        changed = bytearray(self.new)
+        changed[100] ^= 1
+
+        with self.open_port() as port:
+            with self.assertRaisesRegex(FlashError, "resident"):
+                flash_image(port, bytes(changed), log=QUIET)
+            aborted = BoardPort(port, QUIET).wait_for(("UPDATE ABORTED",), 2.0)
+
+        self.assertEqual(aborted, "UPDATE ABORTED", "the board should leave update mode now, not after 10 s")
+
+    def testPartialLineInTheBoardsBufferIsEndedBeforeU(self):
+        self.board.inject(b"C ALL FF00")
+
+        with self.open_port() as port:
+            result = flash_image(port, self.new, log=QUIET)
+
+        self.assertEqual(result.booted_crc, zlib.crc32(self.new))
+
     def testImageWithoutTheMarkerIsNotSent(self):
         with self.open_port() as port:
             with self.assertRaisesRegex(FlashError, "not a lights board image"):
@@ -128,7 +215,45 @@ class FlashTest(FlashTestCase):
         self.assertEqual((self.log_dir / "installed.bin").read_bytes(), self.old)
 
 
+class RepliesTest(unittest.TestCase):
+
+    def testMalformedRepliesAreNoReply(self):
+        for line in ("ACK", "ACK x", "NAK", "ACKNOWLEDGED 3", "NAK 3x crc"):
+            self.assertIsNone(parse_reply(line), line)
+        self.assertEqual(parse_reply("ACK 7 crc=0000ABCD").sequence, 7)
+
+    def testBootLineWithAndWithoutLength(self):
+        self.assertEqual(parse_boot("BOOT fw=2 img=8FEC50B5 len=88704"), (0x8FEC50B5, 88704))
+        self.assertEqual(parse_boot("BOOT fw=2 img=8FEC50B5"), (0x8FEC50B5, None))
+        self.assertIsNone(parse_boot("BOOT fw=2 img=XYZ"))
+        self.assertIsNone(parse_boot("BOOT garbled"))
+
+
 class OldFirmwareTest(unittest.TestCase):
+
+    def answering(self, *replies: bytes):
+
+        class Board:
+            def __init__(self):
+                self.pending = list(replies)
+                self.out = b""
+
+            def write(self, data: bytes) -> int:
+                if data.startswith(b"U*") and self.pending:
+                    self.out += self.pending.pop(0)
+                return len(data)
+
+            def read(self, size: int) -> bytes:
+                data, self.out = self.out[:size], self.out[size:]
+                return data
+
+        return Board()
+
+    def testNoisyAnswerToUIsRetried(self):
+        board = self.answering(b"ERR 8 bad checksum\n", b"ERR 7 bad character\n", b"ERR 8 bad checksum\n")
+
+        with self.assertRaisesRegex(FlashError, "3 times; is the line noisy"):
+            flash_image(board, make_images()[1], log=QUIET)
 
     def testBoardWithoutTheUpdaterSaysSo(self):
 
@@ -178,7 +303,7 @@ class HandOverTest(FlashTestCase):
         self.assertEqual(link.rejected_lines, 0)
         log = read_board_log(self.board.logs())
         after = [frame for frame in log.frames if frame.boot == 1 and frame.time_s > updated_at]
-        self.assertTrue(after and after[-1].arms["FR"] == [GREEN_40, GREEN_40], "scene not restored")
+        self.assertTrue(after and arm_shows(after[-1].arms["FR"], [GREEN_40, GREEN_40]), "scene not restored")
 
     def testSecondFlasherWaitsForTheLock(self):
         with hold_board(self.lock_path):

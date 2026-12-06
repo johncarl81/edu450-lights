@@ -94,7 +94,8 @@ class ReferenceBoard:
     def receive_line(self, raw: bytes) -> str | None:
         """Apply one line (without its newline) and return the reply, or None for a blank line."""
         printable = [byte for byte in raw if 0x20 <= byte <= 0x7E or byte in (0x09, 0x0D)]
-        if len(printable) > LINE_MAX_CHARS:
+        # Whitespace past the limit (a terminal's CR) is not an overflow; anything else is.
+        if any(byte not in (0x20, 0x09, 0x0D) for byte in printable[LINE_MAX_CHARS:]):
             return "ERR 6"
         if len(printable) < len(raw):
             return "ERR 7"
@@ -110,6 +111,8 @@ class ReferenceBoard:
             if not valid or int(suffix, 16) != line_checksum(raw[:star]):
                 return "ERR 8"
             text = text[:star]
+        if not text.replace(";", " ").strip():
+            return "ERR 10"
         saved = (dict((arm, list(leds)) for arm, leds in self.patterns.items()), dict(self.led_count),
                  self.brightness, self.clock_khz)
         try:
@@ -199,7 +202,10 @@ class ReferenceBoard:
 
 
 def colors_match(decoded: dict[str, list[Rgb]], expected: dict[str, list[Rgb]], tolerance: int = 1) -> bool:
-    return all(len(decoded[arm]) == len(expected[arm])
+    """The first N LEDs of each arm show the expected colours, and any LEDs beyond N (which the board blanked at
+    boot, or when N shrank) are dark."""
+    return all(len(decoded[arm]) >= len(expected[arm])
                and all(abs(a - b) <= tolerance for got, want in zip(decoded[arm], expected[arm])
                        for a, b in zip(got, want))
+               and all(led == OFF for led in decoded[arm][len(expected[arm]):])
                for arm in ARMS)

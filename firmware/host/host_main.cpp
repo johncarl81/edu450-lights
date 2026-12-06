@@ -73,7 +73,7 @@ struct Board {
   HostStaging *staging;
   bool updating;
   uint64_t bootMs;
-  uint32_t lastStatusMs;
+  uint64_t lastStatusMs;
   Color shownStatus;
 };
 
@@ -83,8 +83,8 @@ static void sendLine(Board &board, const char *text) {
   (void) written;
 }
 
-static void logFrame(Board &board, uint32_t nowMs, const uint32_t *words, size_t wordCount) {
-  fprintf(board.frames, "F %u", nowMs);
+static void logFrame(Board &board, uint64_t nowMs, const uint32_t *words, size_t wordCount) {
+  fprintf(board.frames, "F %llu", (unsigned long long) nowMs);
   for (size_t i = 0; i < wordCount; i++) {
     fprintf(board.frames, " %08x", words[i]);
   }
@@ -93,25 +93,27 @@ static void logFrame(Board &board, uint32_t nowMs, const uint32_t *words, size_t
 
 // Reset: the OTA stage installs any committed image, then the app starts and announces itself.
 static void boot(Board &board) {
-  uint32_t imageCrc = board.staging->bootFlash();
+  HostStaging::Installed installed = board.staging->bootFlash();
   board.renderer.begin();
   board.renderer.setPowerGood(true);
-  board.renderer.setImageCrc(imageCrc);
+  board.renderer.setImageCrc(installed.crc);
   board.updating = false;
   board.bootMs = monotonicMs();
   board.lastStatusMs = 0;
   board.shownStatus = {255, 255, 255};
   fprintf(board.frames, "B %llu\n", (unsigned long long) board.bootMs);
-  char announce[40];
-  snprintf(announce, sizeof(announce), "BOOT fw=%d img=%08X", FIRMWARE_VERSION, imageCrc);
+  // As the firmware does: every LED any arm can have goes dark at boot.
+  static uint32_t words[FRAME_MAX_WORDS];
+  logFrame(board, 0, words, encodeDarkFrame(words));
+  char announce[56];
+  snprintf(announce, sizeof(announce), "BOOT fw=%d img=%08X len=%u", FIRMWARE_VERSION, installed.crc,
+           installed.length);
   sendLine(board, announce);
 }
 
-static void enterUpdate(Board &board, uint32_t nowMs) {
-  static Renderer dark;
+static void enterUpdate(Board &board, uint64_t nowMs) {
   static uint32_t words[FRAME_MAX_WORDS];
-  dark.begin();
-  logFrame(board, nowMs, words, dark.encodeFrame(0, words));
+  logFrame(board, nowMs, words, encodeDarkFrame(words));
   char ready[48];
   snprintf(ready, sizeof(ready), "UPDATE READY chunk=%d resident=%d", UPDATE_MAX_CHUNK, RESIDENT_BYTES);
   sendLine(board, ready);
@@ -151,18 +153,18 @@ int main(int argc, char **argv) {
   while (running) {
     struct pollfd waiting = {board.master, POLLIN, 0};
     int ready = poll(&waiting, 1, POLL_MS);
-    uint32_t nowMs = (uint32_t) (monotonicMs() - board.bootMs);
+    uint64_t nowMs = monotonicMs() - board.bootMs;
     uint8_t received[256];
     ssize_t count = ready > 0 && (waiting.revents & POLLIN) ? read(board.master, received, sizeof(received)) : 0;
     for (ssize_t i = 0; i < count; i++) {
       if (board.updating) {
         if (board.updater.outcome() == UPDATE_RUNNING && board.updater.receive(received[i], nowMs)) {
           sendLine(board, board.updater.reply());
-          fprintf(board.frames, "U %u %s\n", nowMs, board.updater.reply());
+          fprintf(board.frames, "U %llu %s\n", (unsigned long long) nowMs, board.updater.reply());
         }
       } else {
         if (received[i] == '\n') {
-          fprintf(board.frames, "R %u ", nowMs);
+          fprintf(board.frames, "R %llu ", (unsigned long long) nowMs);
           for (size_t j = 0; j < receivedLength; j++) {
             fprintf(board.frames, "%02x", (unsigned char) receivedLine[j]);
           }
@@ -173,7 +175,7 @@ int main(int argc, char **argv) {
         }
         if (board.renderer.receive((char) received[i], nowMs)) {
           sendLine(board, board.renderer.reply());
-          fprintf(board.frames, "A %u %s\n", nowMs, board.renderer.reply());
+          fprintf(board.frames, "A %llu %s\n", (unsigned long long) nowMs, board.renderer.reply());
         }
         if (board.renderer.takeUpdateRequest()) {
           enterUpdate(board, nowMs);
@@ -196,7 +198,8 @@ int main(int argc, char **argv) {
         board.lastStatusMs = nowMs;
         Color status = board.renderer.statusColor(nowMs);
         if (memcmp(&status, &board.shownStatus, sizeof(status)) != 0) {
-          fprintf(board.frames, "S %u %u %u %u\n", nowMs, status.red, status.green, status.blue);
+          fprintf(board.frames, "S %llu %u %u %u\n", (unsigned long long) nowMs, status.red, status.green,
+                  status.blue);
           board.shownStatus = status;
         }
       }

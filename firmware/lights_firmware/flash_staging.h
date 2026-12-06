@@ -23,7 +23,10 @@ class FlashStaging : public UpdateStorage {
     discard();
     FSInfo info;
     LittleFS.info(info);
-    if (imageLength + STAGING_SPARE_BLOCKS * info.blockSize > info.totalBytes - info.usedBytes) {
+    // Compared as free space less the spare, so a huge imageLength can't wrap the sum.
+    size_t freeBytes = info.totalBytes - info.usedBytes;
+    size_t spareBytes = STAGING_SPARE_BLOCKS * info.blockSize;
+    if (freeBytes <= spareBytes || imageLength > freeBytes - spareBytes) {
       return false;
     }
     file = LittleFS.open(STAGING_FILE, "w");

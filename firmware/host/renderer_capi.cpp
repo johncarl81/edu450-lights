@@ -20,7 +20,7 @@ void renderer_free(Renderer *renderer) {
 }
 
 // Sends bytes as if they arrived on the UART at now_ms. Copies the last reply into reply_out (empty if none).
-void renderer_receive(Renderer *renderer, const char *bytes, int length, unsigned now_ms, char *reply_out) {
+void renderer_receive(Renderer *renderer, const char *bytes, int length, unsigned long long now_ms, char *reply_out) {
   reply_out[0] = '\0';
   for (int i = 0; i < length; i++) {
     if (renderer->receive(bytes[i], now_ms)) {
@@ -29,15 +29,15 @@ void renderer_receive(Renderer *renderer, const char *bytes, int length, unsigne
   }
 }
 
-int renderer_frame_due(Renderer *renderer, unsigned now_ms) {
+int renderer_frame_due(Renderer *renderer, unsigned long long now_ms) {
   return renderer->frameDue(now_ms) ? 1 : 0;
 }
 
-int renderer_encode_frame(Renderer *renderer, unsigned now_ms, unsigned *words) {
+int renderer_encode_frame(Renderer *renderer, unsigned long long now_ms, unsigned *words) {
   return (int) renderer->encodeFrame(now_ms, words);
 }
 
-void renderer_status_color(Renderer *renderer, unsigned now_ms, unsigned char *rgb) {
+void renderer_status_color(Renderer *renderer, unsigned long long now_ms, unsigned char *rgb) {
   Color color = renderer->statusColor(now_ms);
   rgb[0] = color.red;
   rgb[1] = color.green;
@@ -67,7 +67,7 @@ struct HostUpdater {
   explicit HostUpdater(const char *directory) : staging(directory) {}
 };
 
-HostUpdater *updater_new(const char *directory, unsigned now_ms) {
+HostUpdater *updater_new(const char *directory, unsigned long long now_ms) {
   HostUpdater *updater = new HostUpdater(directory);
   updater->receiver.begin(&updater->staging, now_ms);
   return updater;
@@ -78,7 +78,7 @@ void updater_free(HostUpdater *updater) {
 }
 
 // Feeds bytes; every reply they produced goes into replies_out, one per line.
-void updater_receive(HostUpdater *updater, const unsigned char *bytes, int length, unsigned now_ms,
+void updater_receive(HostUpdater *updater, const unsigned char *bytes, int length, unsigned long long now_ms,
                      char *replies_out, int replies_size) {
   int used = 0;
   replies_out[0] = '\0';
@@ -90,11 +90,15 @@ void updater_receive(HostUpdater *updater, const unsigned char *bytes, int lengt
   }
 }
 
-int updater_poll(HostUpdater *updater, unsigned now_ms) {
+int updater_poll(HostUpdater *updater, unsigned long long now_ms) {
   return (int) updater->receiver.poll(now_ms);
 }
 
 unsigned updater_boot_flash(HostUpdater *updater) {
-  return updater->staging.bootFlash();
+  return updater->staging.bootFlash().crc;
+}
+
+int renderer_encode_dark_frame(unsigned *words) {
+  return (int) encodeDarkFrame(words);
 }
 }

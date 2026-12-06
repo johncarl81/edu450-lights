@@ -54,7 +54,7 @@ from edu450_lights.mavlink_state import (  # noqa: E402
 )
 from edu450_lights.protocol import with_checksum  # noqa: E402
 from edu450_lights.scenes import ArmStatus, NavScheme, arm_status_for, scene_for  # noqa: E402
-from profiled_decoder import ARMS, BoardDecoder  # noqa: E402
+from profiled_decoder import BoardDecoder, arm_dark  # noqa: E402
 from reference import ReferenceBoard, colors_match  # noqa: E402
 
 DEFAULT_RUN_DIR = SIM_DIR / "runs" / "flight"
@@ -320,7 +320,7 @@ def check_run(logs: list[Path], record: dict, scheme: NavScheme) -> dict:
     status_before_pi = [rgb for at, boot, rgb in log.status if boot == 1 and at < first_line_after]
     checks["reboot"] = {
         "ok": bool(dark_until_pi)
-        and all(leds == [(0, 0, 0)] * 2 for frame in dark_until_pi for leds in frame.arms.values())
+        and all(arm_dark(leds) for frame in dark_until_pi for leds in frame.arms.values())
         and all(red == 0 and green == 0 for red, green, _ in status_before_pi)
         and max(blue for _, _, blue in status_before_pi) > 0
         and first_line_after - restart["at"] <= RESTORE_MAX_S,

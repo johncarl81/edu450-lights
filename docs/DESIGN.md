@@ -187,8 +187,10 @@ the timing is easy at 400 kHz, and the build is one command with no SDK checkout
   stick.
 - **Protocol:** ASCII lines, up to 250 characters, each with an NMEA-style XOR checksum; several commands per line,
   applied atomically; one reply per line. Reference: [protocol.md](protocol.md).
-- **Boot:** prints `BOOT fw=<n> img=<CRC32>`, then a 500 ms window that only parses lines, so an update can start
-  before any rendering. A watchdog reboots a stalled main loop back into that window.
+- **Boot:** sends all 16 LEDs per arm dark, prints `BOOT fw=<n> img=<CRC32> len=<bytes>`, then a 500 ms window that
+  only parses lines, so an update can start before any rendering. A 4 s watchdog reboots a stalled main loop back
+  into that window. The main loop handles at most 64 received bytes and 4 replies per pass, so a flood on the UART
+  can't starve rendering or the watchdog.
 - **Updates:** `U` enters binary-frame mode: `A5 5A | type | seq | length | payload | CRC32`, BEGIN / DATA (1 kB) /
   END (read-back CRC) / COMMIT / ABORT, each ACKed or NAKed. The image's first 12 kB must match what is in flash, so no
   power cut can remove the stage that recovers the board. A different stage needs USB.

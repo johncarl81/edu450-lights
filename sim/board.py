@@ -42,11 +42,13 @@ class RendererLibrary:
         library.renderer_new.restype = ctypes.c_void_p
         library.renderer_new.argtypes = [ctypes.c_int]
         library.renderer_free.argtypes = [ctypes.c_void_p]
-        library.renderer_receive.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_int, ctypes.c_uint,
+        library.renderer_receive.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_int, ctypes.c_ulonglong,
                                              ctypes.c_char_p]
-        library.renderer_frame_due.argtypes = [ctypes.c_void_p, ctypes.c_uint]
-        library.renderer_encode_frame.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.POINTER(ctypes.c_uint)]
-        library.renderer_status_color.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.POINTER(ctypes.c_ubyte)]
+        library.renderer_frame_due.argtypes = [ctypes.c_void_p, ctypes.c_ulonglong]
+        library.renderer_encode_frame.argtypes = [ctypes.c_void_p, ctypes.c_ulonglong, ctypes.POINTER(ctypes.c_uint)]
+        library.renderer_status_color.argtypes = [ctypes.c_void_p, ctypes.c_ulonglong,
+                                                  ctypes.POINTER(ctypes.c_ubyte)]
+        library.renderer_encode_dark_frame.argtypes = [ctypes.POINTER(ctypes.c_uint)]
         library.renderer_set_power_good.argtypes = [ctypes.c_void_p, ctypes.c_int]
         self._library = library
         self._renderer = library.renderer_new(1 if require_checksum else 0)
@@ -75,6 +77,12 @@ class RendererLibrary:
     def colors(self, now_ms: int) -> dict[str, list[Rgb]]:
         decoder = BoardDecoder()
         decoder.feed_words(self.encode_frame(now_ms))
+        return decoder.colors()
+
+    def dark_frame_colors(self) -> dict[str, list[Rgb]]:
+        count = self._library.renderer_encode_dark_frame(self._words)
+        decoder = BoardDecoder()
+        decoder.feed_words(list(self._words[:count]))
         return decoder.colors()
 
     def status_color(self, now_ms: int) -> Rgb:
@@ -212,11 +220,11 @@ class UpdaterLibrary:
     def __init__(self, flash_dir: Path, now_ms: int = 0):
         library = ctypes.CDLL(str(HOST_LIBRARY))
         library.updater_new.restype = ctypes.c_void_p
-        library.updater_new.argtypes = [ctypes.c_char_p, ctypes.c_uint]
+        library.updater_new.argtypes = [ctypes.c_char_p, ctypes.c_ulonglong]
         library.updater_free.argtypes = [ctypes.c_void_p]
-        library.updater_receive.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_int, ctypes.c_uint,
+        library.updater_receive.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_int, ctypes.c_ulonglong,
                                             ctypes.c_char_p, ctypes.c_int]
-        library.updater_poll.argtypes = [ctypes.c_void_p, ctypes.c_uint]
+        library.updater_poll.argtypes = [ctypes.c_void_p, ctypes.c_ulonglong]
         library.updater_boot_flash.argtypes = [ctypes.c_void_p]
         library.updater_boot_flash.restype = ctypes.c_uint
         self._library = library

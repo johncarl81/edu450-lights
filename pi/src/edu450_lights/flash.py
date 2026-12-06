@@ -46,6 +46,9 @@ REPLY_TIMEOUT_S = 2.0
 BOOT_TIMEOUT_S = 15.0
 RECOVER_TIMEOUT_S = 120.0
 MAX_ATTEMPTS = 8
+U_ATTEMPTS = 3
+# How long to let the reply to a line-ending newline (if the board had a partial line) arrive before sending U.
+LINE_FLUSH_S = 0.3
 # `edu450-lights run` checks the lock at least every 0.5 s; give it time to close the port.
 LINK_RELEASE_S = 1.0
 
@@ -59,7 +62,8 @@ UF2_BLOCK_BYTES = 512
 UF2_PAYLOAD_OFFSET = 32
 
 # Rejections that a resend can't fix.
-FATAL_REASONS = ("resident", "length", "write", "read", "image crc", "unverified", "commit", "begin", "incomplete")
+FATAL_REASONS = ("resident", "length", "write", "read", "image crc", "unverified", "commit", "begin", "incomplete",
+                 "not lights")
 
 
 class FlashError(Exception):
@@ -131,6 +135,14 @@ class BoardPort:
         line, self._pending = self._pending.split(b"\n", 1)
         return line.decode("ascii", errors="replace").strip()
 
+    def drain(self, timeout_s: float) -> None:
+        """Read and log whatever lines arrive within timeout_s."""
+        deadline = time.monotonic() + timeout_s
+        while time.monotonic() < deadline:
+            line = self.read_line(deadline - time.monotonic())
+            if line:
+                self._log(f"board: {line}")
+
     def wait_for(self, prefixes: tuple[str, ...], timeout_s: float) -> str | None:
         """The first line starting with one of prefixes; other lines (scene replies, noise) are logged and skipped."""
         deadline = time.monotonic() + timeout_s
@@ -144,33 +156,127 @@ class BoardPort:
         return found
 
 
-def exchange(board: BoardPort, frame_type: int, sequence: int, payload: bytes,
-             timeout_scale: float = 1.0) -> tuple[str, int]:
-    """Send one frame until it is ACKed. Returns the ACK line and how many resends it took."""
-    encoded = encode_frame(frame_type, sequence, payload)
-    for attempt in range(MAX_ATTEMPTS):
-        board.write(encoded)
-        reply = board.wait_for(("ACK", "NAK"), REPLY_TIMEOUT_S * timeout_scale)
-        if reply is not None:
-            fields = reply.split(" ", 2)
-            if fields[0] == "ACK" and int(fields[1]) == sequence:
-                return reply, attempt
-            reason = fields[2] if len(fields) > 2 else ""
-            if fields[0] == "NAK" and reason in FATAL_REASONS:
-                raise FlashError(f"board rejected frame {sequence}: {reason}")
-    raise FlashError(f"frame {sequence}: no ACK after {MAX_ATTEMPTS} attempts")
+@dataclass(frozen=True)
+class Reply:
+    kind: str  # ACK or NAK
+    sequence: int
+    detail: str
+
+
+def parse_reply(line: str) -> Reply | None:
+    """`ACK <seq> [crc=...]` or `NAK <expected> <reason>`; anything malformed is no reply at all."""
+    fields = line.split(" ", 2)
+    if len(fields) < 2 or fields[0] not in ("ACK", "NAK") or not fields[1].isdigit():
+        return None
+    return Reply(fields[0], int(fields[1]), fields[2] if len(fields) > 2 else "")
+
+
+def parse_boot(line: str) -> tuple[int, int | None] | None:
+    """`BOOT fw=<n> img=<CRC32> [len=<bytes>]` as (crc, length); length is None from firmware that predates it."""
+    values = dict(field.split("=", 1) for field in line.split(" ")[1:] if "=" in field)
+    try:
+        crc = int(values["img"], 16)
+        length = int(values["len"]) if "len" in values else None
+    except (KeyError, ValueError):
+        return None
+    return crc, length
+
+
+def booted_image_matches(image: bytes, booted_crc: int, booted_length: int | None) -> bool:
+    """The board CRCs its own image up to its binary's end. A UF2 is padded to whole 256-byte blocks, so the file
+    may be longer than that; the extra bytes must be padding (all zero, as picotool writes, or erased 0xFF)."""
+    length = len(image) if booted_length is None else booted_length
+    padding = image[length:]
+    return length <= len(image) and zlib.crc32(image[:length]) == booted_crc \
+        and padding in (bytes(len(padding)), b"\xff" * len(padding))
+
+
+class UpdateSession:
+    """Tracks where the board's receiver is, so a failure can ABORT it cleanly instead of leaving the arms dark
+    until the board's 10 s idle timeout."""
+
+    def __init__(self, board: BoardPort, timeout_scale: float):
+        self.board = board
+        self.timeout_scale = timeout_scale
+        self.expected_sequence = 0
+        self.committed = False
+
+    def exchange(self, frame_type: int, sequence: int, payload: bytes) -> tuple[str, int]:
+        """Send one frame until it is ACKed. Returns the ACK line and how many resends it took."""
+        encoded = encode_frame(frame_type, sequence, payload)
+        attempt = 0
+        acked = None
+        while acked is None and attempt < MAX_ATTEMPTS:
+            self.board.write(encoded)
+            line = self.board.wait_for(("ACK", "NAK"), REPLY_TIMEOUT_S * self.timeout_scale)
+            reply = parse_reply(line) if line is not None else None
+            if reply is not None and reply.kind == "ACK" and reply.sequence == sequence:
+                acked = line
+            elif reply is not None and reply.kind == "NAK" and reply.detail in FATAL_REASONS:
+                raise FlashError(f"board rejected frame {sequence}: {reply.detail}")
+            else:
+                attempt += 1
+        if acked is None:
+            raise FlashError(f"frame {sequence}: no ACK after {MAX_ATTEMPTS} attempts")
+        self.expected_sequence = sequence + 1
+        return acked, attempt
+
+    def commit(self, sequence: int) -> tuple[int, int | None]:
+        """COMMIT, resent until the board ACKs it or is seen booting. Returns the BOOT line's (crc, length).
+        The board reboots as soon as it has answered, so a resend can land in the new firmware's boot window,
+        which only parses text and answers it with an ERR: harmless."""
+        encoded = encode_frame(FRAME_COMMIT, sequence)
+        boot = None
+        attempt = 0
+        while boot is None and not self.committed and attempt < MAX_ATTEMPTS:
+            self.board.write(encoded)
+            attempt += 1
+            line = self.board.wait_for(("ACK", "NAK", "BOOT"), REPLY_TIMEOUT_S * self.timeout_scale)
+            reply = parse_reply(line) if line is not None and not line.startswith("BOOT") else None
+            if line is not None and line.startswith("BOOT"):
+                boot = parse_boot(line)
+                self.committed = boot is not None
+            elif reply is not None and reply.kind == "ACK" and reply.sequence == sequence:
+                self.committed = True
+            elif reply is not None and reply.kind == "NAK" and reply.detail in FATAL_REASONS:
+                raise FlashError(f"board refused COMMIT: {reply.detail}")
+        if not self.committed:
+            raise FlashError(f"COMMIT was not acknowledged after {MAX_ATTEMPTS} attempts; "
+                             "the board discards the staged image and keeps its old firmware")
+        deadline = time.monotonic() + BOOT_TIMEOUT_S * self.timeout_scale
+        while boot is None and time.monotonic() < deadline:
+            line = self.board.wait_for(("BOOT",), deadline - time.monotonic())
+            boot = parse_boot(line) if line is not None else None
+        if boot is None:
+            raise FlashError("the board accepted COMMIT but did not report booting; the image is committed and the "
+                             "OTA stage installs it at the next boot. Power-cycle the board and check `?`")
+        return boot
+
+    def abort(self) -> None:
+        """Best effort: tell the board to drop the staged image and go back to rendering."""
+        if not self.committed:
+            self.board.write(encode_frame(FRAME_ABORT, self.expected_sequence))
 
 
 def enter_update_mode(board: BoardPort, recover: bool, timeout_scale: float = 1.0) -> None:
     if recover:
         if board.wait_for(("BOOT",), RECOVER_TIMEOUT_S * timeout_scale) is None:
             raise FlashError(f"no BOOT line from the board within {RECOVER_TIMEOUT_S:.0f} s; power-cycle it")
-    board.send_line("U")
-    reply = board.wait_for(("UPDATE READY", "ERR"), READY_TIMEOUT_S * timeout_scale)
+    # End whatever partial line is in the board's buffer (noise, a cut-off scene line), and let its reply pass.
+    board.write(b"\n")
+    board.drain(LINE_FLUSH_S * timeout_scale)
+    reply = None
+    attempt = 0
+    while (reply is None or reply.startswith(("ERR 7", "ERR 8"))) and attempt < U_ATTEMPTS:
+        board.send_line("U")
+        reply = board.wait_for(("UPDATE READY", "ERR"), READY_TIMEOUT_S * timeout_scale)
+        attempt += 1
     if reply is None:
         raise FlashError("the board did not answer U; is it powered, and is anything else using the port?")
-    if reply.startswith("ERR"):
+    if reply.startswith("ERR 1 "):
         raise FlashError(f"the board refused U ({reply}): its firmware predates serial updates; flash it over USB")
+    if reply.startswith("ERR"):
+        raise FlashError(f"the board refused U ({reply}) {attempt} times; is the line noisy?")
 
 
 def flash_image(port, image: bytes, recover: bool = False, log: Callable[[str], None] = print,
@@ -184,25 +290,25 @@ def flash_image(port, image: bytes, recover: bool = False, log: Callable[[str], 
     started = time.monotonic()
     board = BoardPort(port, log)
     enter_update_mode(board, recover, timeout_scale)
-    frames = image_frames(image)
-    image_crc = zlib.crc32(image)
-    resends = 0
-    for frame_type, sequence, payload in frames:
-        reply, attempts = exchange(board, frame_type, sequence, payload, timeout_scale)
-        resends += attempts
-        if frame_type == FRAME_DATA and sequence % 16 == 0:
-            log(f"sent {min(sequence * CHUNK_BYTES, len(image))} / {len(image)} bytes")
-    if f"crc={image_crc:08X}" not in reply:
-        raise FlashError(f"staged image CRC mismatch: {reply}")
-    log(f"staged and verified, CRC32 {image_crc:08X}; committing")
-    # The board reboots as soon as it has answered, so a lost ACK here is normal: the BOOT line decides.
-    board.write(encode_frame(FRAME_COMMIT, len(frames)))
-    boot = board.wait_for(("BOOT",), BOOT_TIMEOUT_S * timeout_scale)
-    if boot is None:
-        raise FlashError("the board did not boot after COMMIT; it will install the image on its next power-up")
-    booted_crc = int(boot.split("img=")[1], 16)
-    if booted_crc != image_crc:
-        raise FlashError(f"the board booted image {booted_crc:08X}, not {image_crc:08X}")
+    session = UpdateSession(board, timeout_scale)
+    try:
+        frames = image_frames(image)
+        image_crc = zlib.crc32(image)
+        resends = 0
+        reply = ""
+        for frame_type, sequence, payload in frames:
+            reply, attempts = session.exchange(frame_type, sequence, payload)
+            resends += attempts
+            if frame_type == FRAME_DATA and sequence % 16 == 0:
+                log(f"sent {min(sequence * CHUNK_BYTES, len(image))} / {len(image)} bytes")
+        if f"crc={image_crc:08X}" not in reply:
+            raise FlashError(f"staged image CRC mismatch: {reply}")
+        log(f"staged and verified, CRC32 {image_crc:08X}; committing")
+        booted_crc, booted_length = session.commit(len(frames))
+    finally:
+        session.abort()
+    if not booted_image_matches(image, booted_crc, booted_length):
+        raise FlashError(f"the board booted image {booted_crc:08X} ({booted_length} bytes), not this file")
     return FlashResult(len(image), image_crc, len(frames) + 1, resends, time.monotonic() - started, booted_crc)
 
 

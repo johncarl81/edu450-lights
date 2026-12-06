@@ -40,6 +40,10 @@
 #define UPDATE_READBACK_CHUNK 256
 #define UPDATE_REPLY_MAX_CHARS 48
 
+// Every lights firmware image contains this (IMAGE_MARKER in lights_firmware.ino). END refuses a staged image
+// without it, so an unrelated Arduino-Pico image that happens to share the resident stage is never installed.
+#define UPDATE_IMAGE_MARKER "EDU450-LIGHTS fw="
+
 // boot2 (256 bytes) and the Arduino-Pico OTA stage: the app starts at 0x10003000.
 #define RESIDENT_BYTES 0x3000
 
@@ -71,14 +75,14 @@ class UpdateStorage {
 
 class UpdateReceiver {
  public:
-  void begin(UpdateStorage *storage, uint32_t nowMs);
+  void begin(UpdateStorage *storage, uint64_t nowMs);
 
   // Feed one received byte. Returns true when it completed a frame; reply() then holds the answer.
-  bool receive(uint8_t received, uint32_t nowMs);
+  bool receive(uint8_t received, uint64_t nowMs);
   const char *reply() const { return replyText; }
 
   // Call regularly: gives up (and discards the staging) after UPDATE_IDLE_TIMEOUT_MS without a frame.
-  UpdateOutcome poll(uint32_t nowMs);
+  UpdateOutcome poll(uint64_t nowMs);
   UpdateOutcome outcome() const { return state; }
   uint32_t receivedBytes() const { return received; }
 
@@ -88,8 +92,8 @@ class UpdateReceiver {
   uint8_t frame[UPDATE_HEADER_BYTES + UPDATE_MAX_PAYLOAD + UPDATE_CRC_BYTES];
   size_t framePosition;
   size_t frameLength;
-  uint32_t lastFrameMs;
-  uint32_t lastByteMs;
+  uint64_t lastFrameMs;
+  uint64_t lastByteMs;
   bool sessionOpen;
   bool verified;
   uint32_t imageLength;

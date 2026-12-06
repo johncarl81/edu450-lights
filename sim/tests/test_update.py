@@ -35,9 +35,21 @@ def make_images(seed: int = 3) -> tuple[bytes, bytes]:
     """An installed image and an update with the same resident 12 kB (boot2 + OTA stage) and a new app."""
     generator = random.Random(seed)
     resident = bytes(generator.randrange(256) for _ in range(RESIDENT_BYTES))
-    old = resident + IMAGE_MARKER + b"2 old" + bytes(generator.randrange(256) for _ in range(30000))
-    new = resident + IMAGE_MARKER + b"2 new" + bytes(generator.randrange(256) for _ in range(41000))
+    # Each ends in a non-zero byte, as a real binary does (the board's BOOT len= is where the binary ends).
+    old = resident + IMAGE_MARKER + b"2 old" + bytes(generator.randrange(256) for _ in range(30000)) + b"END"
+    new = resident + IMAGE_MARKER + b"2 new" + bytes(generator.randrange(256) for _ in range(41000)) + b"END"
     return old, new
+
+
+def make_uf2(image: bytes, full_blocks: bool = True) -> bytes:
+    """A UF2 of image as picotool writes it: whole 256-byte blocks, the last padded with zeros."""
+    blocks = []
+    for number, offset in enumerate(range(0, len(image), 256)):
+        data = image[offset:offset + 256]
+        size = 256 if full_blocks else len(data)
+        blocks.append(struct.pack("<IIIIIIII", 0x0A324655, 0x9E5D5157, 0x2000, 0x10000000 + offset, size, number, 0,
+                                  0xE48BFF56) + data.ljust(476, b"\x00") + struct.pack("<I", 0x0AB16F30))
+    return b"".join(blocks)
 
 
 class UpdateTestCase(unittest.TestCase):
@@ -189,6 +201,17 @@ class WrongImageTest(UpdateTestCase):
 
         self.assertEqual(replies, ["ACK 0", "NAK 1 resident"])
 
+    def testImageWithoutTheLightsMarkerIsNeverVerified(self):
+        stranger = self.new.replace(IMAGE_MARKER, b"SOME-OTHER-APP=")
+        frames = image_frames(stranger)
+
+        replies = self.send_all(frames)
+        commit = self.send(FRAME_COMMIT, len(frames))
+
+        self.assertEqual(replies[-1], f"NAK {len(frames) - 1} not lights")
+        self.assertEqual(commit, [f"NAK {len(frames) - 1} sequence"])
+        self.assertEqual(self.power_cut(), zlib.crc32(self.old))
+
     def testImageNoBiggerThanTheResidentStageIsRefused(self):
         self.assertEqual(self.send(*image_frames(self.new[:RESIDENT_BYTES])[0]), ["NAK 0 length"])
 
@@ -246,17 +269,22 @@ class ImageFileTest(unittest.TestCase):
 
     def testUf2LoadsAsTheFlashImage(self):
         _, image = make_images()
-        blocks = []
-        for number, offset in enumerate(range(0, len(image), 256)):
-            payload = image[offset:offset + 256].ljust(476, b"\x00")
-            blocks.append(struct.pack("<IIIIIIII", 0x0A324655, 0x9E5D5157, 0x2000, 0x10000000 + offset,
-                                      min(256, len(image) - offset), number, 0, 0xE48BFF56)
-                          + payload + struct.pack("<I", 0x0AB16F30))
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "firmware.uf2"
-            path.write_bytes(b"".join(blocks))
+            path.write_bytes(make_uf2(image, full_blocks=False))
 
             self.assertEqual(load_image(path), image)
+
+    def testPicotoolUf2IsTheImagePaddedToWholeBlocks(self):
+        _, image = make_images()
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "firmware.uf2"
+            path.write_bytes(make_uf2(image))
+
+            loaded = load_image(path)
+
+        self.assertEqual(len(loaded) % 256, 0)
+        self.assertEqual(loaded, image + bytes(len(loaded) - len(image)))
 
 
 if __name__ == "__main__":

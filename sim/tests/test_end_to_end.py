@@ -9,6 +9,7 @@ from pathlib import Path
 
 
 from board import HostBoard, build_host, read_board_log  # noqa: E402
+from profiled_decoder import arm_dark, arm_shows  # noqa: E402
 from scenario import check_exact  # noqa: E402
 
 from edu450_lights.link import REFRESH_INTERVAL_S, ArmLightLink  # noqa: E402
@@ -19,7 +20,6 @@ if shutil.which("make") is None or shutil.which("g++") is None:
 build_host()
 
 TICK_S = 0.05
-DARK = [(0, 0, 0)] * 2
 GREEN_40 = (0, 102, 0)
 RED_40 = (102, 0, 0)
 WHITE_40 = (102, 102, 102)
@@ -82,7 +82,7 @@ class EndToEndTest(unittest.TestCase):
 
         log = self.log()
         self.assertEqual([reply.split(" ")[0] for _, _, reply in log.replies], ["OK", "ERR", "ERR"])
-        self.assertEqual(log.frames[-1].arms["FL"], [GREEN_40, GREEN_40])
+        self.assertTrue(arm_shows(log.frames[-1].arms["FL"], [GREEN_40, GREEN_40]), log.frames[-1].arms["FL"])
         self.assertTrue(check_exact(self.board.logs())["ok"])
 
     def testRebootedBoardIsDarkUntilThePisNextRefresh(self):
@@ -95,8 +95,8 @@ class EndToEndTest(unittest.TestCase):
 
         log = self.log()
         after = [frame for frame in log.frames if frame.boot == 1]
-        self.assertTrue(all(leds == DARK for leds in after[0].arms.values()))
-        restored = next(frame for frame in after if frame.arms["FR"] == [GREEN_40, GREEN_40])
+        self.assertTrue(all(arm_dark(leds) for leds in after[0].arms.values()))
+        restored = next(frame for frame in after if arm_shows(frame.arms["FR"], [GREEN_40, GREEN_40]))
         self.assertLessEqual(restored.time_s - rebooted_at, REFRESH_INTERVAL_S + 0.1)
         self.assertTrue(check_exact(self.board.logs())["ok"])
 

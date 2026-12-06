@@ -26,7 +26,7 @@ uint32_t crc32Continue(uint32_t crc, const uint8_t *data, size_t length) {
   return ~crc;
 }
 
-void UpdateReceiver::begin(UpdateStorage *staging, uint32_t nowMs) {
+void UpdateReceiver::begin(UpdateStorage *staging, uint64_t nowMs) {
   storage = staging;
   state = UPDATE_RUNNING;
   lastFrameMs = nowMs;
@@ -47,7 +47,7 @@ void UpdateReceiver::resetParser() {
   frameLength = 0;
 }
 
-bool UpdateReceiver::receive(uint8_t byte, uint32_t nowMs) {
+bool UpdateReceiver::receive(uint8_t byte, uint64_t nowMs) {
   if (state != UPDATE_RUNNING) {
     return false;
   }
@@ -92,7 +92,7 @@ bool UpdateReceiver::receive(uint8_t byte, uint32_t nowMs) {
   return true;
 }
 
-UpdateOutcome UpdateReceiver::poll(uint32_t nowMs) {
+UpdateOutcome UpdateReceiver::poll(uint64_t nowMs) {
   if (state == UPDATE_RUNNING && nowMs - lastFrameMs > UPDATE_IDLE_TIMEOUT_MS) {
     storage->discard();
     state = UPDATE_ABORTED;
@@ -183,13 +183,20 @@ void UpdateReceiver::handleEnd() {
     reject("incomplete");
     return;
   }
+  static const char MARKER[] = UPDATE_IMAGE_MARKER;
+  const size_t markerLength = sizeof(MARKER) - 1;
   uint8_t chunk[UPDATE_READBACK_CHUNK];
   uint32_t crc = 0;
   bool readable = true;
+  size_t matched = 0;
   for (uint32_t offset = 0; offset < imageLength && readable; offset += UPDATE_READBACK_CHUNK) {
     size_t length = imageLength - offset < UPDATE_READBACK_CHUNK ? imageLength - offset : UPDATE_READBACK_CHUNK;
     readable = storage->read(offset, chunk, length);
     crc = crc32Continue(crc, chunk, length);
+    // The marker's first character appears nowhere else in it, so a mismatch restarts the match at this byte.
+    for (size_t i = 0; i < length && matched < markerLength; i++) {
+      matched = chunk[i] == (uint8_t) MARKER[matched] ? matched + 1 : (chunk[i] == (uint8_t) MARKER[0] ? 1 : 0);
+    }
   }
   if (!readable) {
     reject("read");
@@ -197,6 +204,10 @@ void UpdateReceiver::handleEnd() {
   }
   if (crc != imageCrc) {
     reject("image crc");
+    return;
+  }
+  if (matched < markerLength) {
+    reject("not lights");
     return;
   }
   verified = true;

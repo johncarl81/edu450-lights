@@ -103,8 +103,36 @@ static Color scaled(Color color, uint32_t numerator, uint32_t denominator) {
 }
 
 // Where t sits in a repeating period that is shifted later by phase.
-static uint32_t cyclePosition(uint32_t nowMs, uint32_t periodMs, uint32_t phaseMs) {
-  return (nowMs % periodMs + periodMs - phaseMs % periodMs) % periodMs;
+static uint32_t cyclePosition(uint64_t nowMs, uint32_t periodMs, uint32_t phaseMs) {
+  return (uint32_t) ((nowMs % periodMs + periodMs - phaseMs % periodMs) % periodMs);
+}
+
+static void encodeLed(uint32_t *words, int arm, int led, Color color) {
+  uint32_t bits = 0x1000000UL | ((uint32_t) color.blue << 16) | ((uint32_t) color.red << 8) | color.green;
+  for (int bit = 0; bit < PROFILED_BITS_PER_LED; bit++) {
+    if ((bits >> (PROFILED_BITS_PER_LED - 1 - bit)) & 1) {
+      size_t bitTime = (size_t) led * PROFILED_BITS_PER_LED + bit;
+      words[bitTime / BITS_PER_WORD] |= 1UL << ((bitTime % BITS_PER_WORD) * ARM_COUNT + arm);
+    }
+  }
+}
+
+static size_t clearFrame(uint32_t *words, int ledsPerArm) {
+  size_t bitTimes = (size_t) PROFILED_BITS_PER_LED * (ledsPerArm + PROFILED_END_FRAMES);
+  size_t wordCount = (bitTimes + BITS_PER_WORD - 1) / BITS_PER_WORD;
+  memset(words, 0, wordCount * sizeof(uint32_t));
+  return wordCount;
+}
+
+// An all-zero 25-bit frame has no start bit and changes nothing, so "off" is sent as a start bit and black.
+size_t encodeDarkFrame(uint32_t *words) {
+  size_t wordCount = clearFrame(words, MAX_LEDS_PER_ARM);
+  for (int arm = 0; arm < ARM_COUNT; arm++) {
+    for (int led = 0; led < MAX_LEDS_PER_ARM; led++) {
+      encodeLed(words, arm, led, OFF);
+    }
+  }
+  return wordCount;
 }
 
 void Renderer::begin(bool requireChecksum) {
@@ -128,14 +156,17 @@ void Renderer::begin(bool requireChecksum) {
   updateRequested = false;
   lastFrameMs = 0;
   lastReplyMs = 0;
+  anyReply = false;
   lastReplyError = false;
+  memset(blankCount, 0, sizeof(blankCount));
 }
 
-bool Renderer::receive(char received, uint32_t nowMs) {
+bool Renderer::receive(char received, uint64_t nowMs) {
   if (received == '\n') {
     finishLine(nowMs);
     if (replyText[0] != '\0') {
       lastReplyMs = nowMs;
+      anyReply = true;
       lastReplyError = replyText[0] == 'E';
       return true;
     }
@@ -151,7 +182,7 @@ bool Renderer::receive(char received, uint32_t nowMs) {
   if (received < ' ' || received > '~') {
     lineBadCharacter = true;
   } else if (lineLength >= LINE_MAX_CHARS) {
-    lineOverflow = true;
+    lineOverflow = lineOverflow || received != ' ';
   } else {
     char upper = received;
     if (upper >= 'a' && upper <= 'z') {
@@ -162,7 +193,7 @@ bool Renderer::receive(char received, uint32_t nowMs) {
   return false;
 }
 
-void Renderer::finishLine(uint32_t nowMs) {
+void Renderer::finishLine(uint64_t nowMs) {
   line[lineLength] = '\0';
   replyText[0] = '\0';
   bool blank = strspn(line, " ") == lineLength;
@@ -181,13 +212,18 @@ void Renderer::finishLine(uint32_t nowMs) {
     if (error != 0) {
       setError(error);
     } else {
+      for (int arm = 0; arm < ARM_COUNT; arm++) {
+        if (staged.ledCount[arm] < state.ledCount[arm] && state.ledCount[arm] > blankCount[arm]) {
+          blankCount[arm] = state.ledCount[arm];
+        }
+      }
       state = staged;
       anyCommand = true;
       dirty = true;
       updateRequested = updateRequested || updateRequest;
       if (statusRequested) {
-        snprintf(replyText, sizeof(replyText), "OK fw=%d L=%u clk=%u pg=%d up=%lu img=%08lX", FIRMWARE_VERSION,
-                 state.brightnessPercent, state.clockKhz, powerGood ? 1 : 0, (unsigned long) (nowMs / 1000),
+        snprintf(replyText, sizeof(replyText), "OK fw=%d L=%u clk=%u pg=%d up=%llu img=%08lX", FIRMWARE_VERSION,
+                 state.brightnessPercent, state.clockKhz, powerGood ? 1 : 0, (unsigned long long) (nowMs / 1000),
                  (unsigned long) imageCrc);
       } else {
         strcpy(replyText, "OK");
@@ -198,6 +234,7 @@ void Renderer::finishLine(uint32_t nowMs) {
   lineOverflow = false;
   lineBadCharacter = false;
   lineXor = 0;
+  xorBeforeLastStar = 0;
 }
 
 // Checks and strips the *HH suffix. Trailing spaces (a CR from a terminal) after it are allowed.
@@ -220,14 +257,14 @@ int Renderer::checkChecksum() {
 void Renderer::setError(int code) {
   static const char *REASONS[] = {"", "unknown command", "bad target", "bad colour", "bad number",
                                   "wrong argument count", "line too long", "bad character", "bad checksum",
-                                  "missing checksum"};
+                                  "missing checksum", "no command"};
   snprintf(replyText, sizeof(replyText), "ERR %d %s", code, REASONS[code]);
 }
 
 // Every command on the line is applied to a staged copy; the line takes effect only if all of them parse,
 // so a corrupted line never leaves half a scene behind.
 int Renderer::applyLine(char *text, bool *statusRequested, bool *updateRequest) {
-  int error = 0;
+  int error = strspn(text, " ;") == strlen(text) ? ERR_NO_COMMAND : 0;
   char *savedCommand = NULL;
   for (char *command = strtok_r(text, ";", &savedCommand); command != NULL && error == 0;
        command = strtok_r(NULL, ";", &savedCommand)) {
@@ -383,7 +420,7 @@ int Renderer::applyCommand(char **tokens, int tokenCount) {
   return 0;
 }
 
-Color Renderer::ledColor(int arm, int led, uint32_t nowMs) const {
+Color Renderer::ledColor(int arm, int led, uint64_t nowMs) const {
   const Pattern &pattern = state.patterns[arm][led];
   Color color = OFF;
   if (pattern.kind == PATTERN_STEADY) {
@@ -400,7 +437,7 @@ Color Renderer::ledColor(int arm, int led, uint32_t nowMs) const {
     uint32_t count = pattern.positionCount > 0 ? pattern.positionCount : state.ledCount[arm];
     uint32_t position = pattern.positionCount > 0 ? pattern.position : (uint32_t) led;
     if (count > 0) {
-      uint32_t head = (nowMs / pattern.stepMs) % count;
+      uint32_t head = (uint32_t) ((nowMs / pattern.stepMs) % count);
       // The head and width - 1 places trailing behind it are lit.
       color = (head + count - position % count) % count < pattern.width ? pattern.color : OFF;
     }
@@ -414,15 +451,15 @@ bool Renderer::takeUpdateRequest() {
   return requested;
 }
 
-Color Renderer::statusColor(uint32_t nowMs) const {
+Color Renderer::statusColor(uint64_t nowMs) const {
   Color color = OFF;
-  if (lastReplyMs != 0 && nowMs - lastReplyMs < STATUS_FLASH_MS) {
+  if (anyReply && nowMs - lastReplyMs < STATUS_FLASH_MS) {
     color.red = STATUS_FLASH_LEVEL;
     color.green = lastReplyError ? 0 : STATUS_FLASH_LEVEL;
     color.blue = lastReplyError ? 0 : STATUS_FLASH_LEVEL;
   } else if (!anyCommand) {
     // Triangle wave, 0 -> peak -> 0 over the period.
-    uint32_t position = nowMs % STATUS_WAITING_PERIOD_MS;
+    uint32_t position = (uint32_t) (nowMs % STATUS_WAITING_PERIOD_MS);
     uint32_t rising = position < STATUS_WAITING_PERIOD_MS / 2 ? position : STATUS_WAITING_PERIOD_MS - position;
     color.blue = (uint8_t) (STATUS_WAITING_PEAK * rising / (STATUS_WAITING_PERIOD_MS / 2));
   } else if (nowMs % STATUS_HEARTBEAT_PERIOD_MS < STATUS_HEARTBEAT_ON_MS) {
@@ -442,34 +479,30 @@ bool Renderer::animating() const {
   return moving;
 }
 
-bool Renderer::frameDue(uint32_t nowMs) const {
-  uint32_t sinceLast = nowMs - lastFrameMs;
+bool Renderer::frameDue(uint64_t nowMs) const {
+  uint64_t sinceLast = nowMs - lastFrameMs;
   return dirty || sinceLast >= STATIC_FRAME_MS || (animating() && sinceLast >= ANIMATED_FRAME_MS);
 }
 
 // One PIO word carries 8 bit-times; each nibble is one bit-time with bit n = arm n's data line, lowest
 // nibble first (the state machine shifts right). Arms with fewer LEDs than the longest just get more zeros,
-// which read as extra end frames.
-size_t Renderer::encodeFrame(uint32_t nowMs, uint32_t *words) {
+// which read as extra end frames. After N shrinks, the first frame also sends the dropped LEDs dark.
+size_t Renderer::encodeFrame(uint64_t nowMs, uint32_t *words) {
   int longest = 0;
   for (int arm = 0; arm < ARM_COUNT; arm++) {
-    longest = state.ledCount[arm] > longest ? state.ledCount[arm] : longest;
+    int sent = state.ledCount[arm] > blankCount[arm] ? state.ledCount[arm] : blankCount[arm];
+    longest = sent > longest ? sent : longest;
   }
-  size_t bitTimes = (size_t) PROFILED_BITS_PER_LED * (longest + PROFILED_END_FRAMES);
-  size_t wordCount = (bitTimes + BITS_PER_WORD - 1) / BITS_PER_WORD;
-  memset(words, 0, wordCount * sizeof(uint32_t));
+  size_t wordCount = clearFrame(words, longest);
 
   for (int arm = 0; arm < ARM_COUNT; arm++) {
     for (int led = 0; led < state.ledCount[arm]; led++) {
-      Color color = ledColor(arm, led, nowMs);
-      uint32_t bits = 0x1000000UL | ((uint32_t) color.blue << 16) | ((uint32_t) color.red << 8) | color.green;
-      for (int bit = 0; bit < PROFILED_BITS_PER_LED; bit++) {
-        if ((bits >> (PROFILED_BITS_PER_LED - 1 - bit)) & 1) {
-          size_t bitTime = (size_t) led * PROFILED_BITS_PER_LED + bit;
-          words[bitTime / BITS_PER_WORD] |= 1UL << ((bitTime % BITS_PER_WORD) * ARM_COUNT + arm);
-        }
-      }
+      encodeLed(words, arm, led, ledColor(arm, led, nowMs));
     }
+    for (int led = state.ledCount[arm]; led < blankCount[arm]; led++) {
+      encodeLed(words, arm, led, OFF);
+    }
+    blankCount[arm] = 0;
   }
   dirty = false;
   lastFrameMs = nowMs;

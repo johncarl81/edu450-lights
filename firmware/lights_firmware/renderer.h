@@ -63,6 +63,7 @@
 #define ERR_BAD_CHARACTER 7
 #define ERR_BAD_CHECKSUM 8
 #define ERR_MISSING_CHECKSUM 9
+#define ERR_NO_COMMAND 10
 
 // Every line ends in *HH: the XOR of all the line's bytes before the '*', two hex digits (NMEA style). Build
 // with ALLOW_LINES_WITHOUT_CHECKSUM=1 to also take bare lines, for typing at the board on the bench.
@@ -106,19 +107,24 @@ struct LightState {
   uint16_t clockKhz;
 };
 
+// A frame that turns off every LED any arm can have (MAX_LEDS_PER_ARM, each a start bit and zero colour, then
+// the end frames), whatever N says. Used at boot and before a firmware update. Returns the word count.
+size_t encodeDarkFrame(uint32_t *words);
+
 class Renderer {
  public:
   void begin(bool requireChecksum = !ALLOW_LINES_WITHOUT_CHECKSUM);
 
+  // Times are milliseconds since reset, 64-bit so nothing wraps (32-bit millis() does after 49.7 days).
   // Feed one received byte. Returns true when it completed a line; reply() then holds the line's answer.
-  bool receive(char received, uint32_t nowMs);
+  bool receive(char received, uint64_t nowMs);
   const char *reply() const { return replyText; }
 
-  bool frameDue(uint32_t nowMs) const;
-  size_t encodeFrame(uint32_t nowMs, uint32_t *words);
+  bool frameDue(uint64_t nowMs) const;
+  size_t encodeFrame(uint64_t nowMs, uint32_t *words);
 
-  Color ledColor(int arm, int led, uint32_t nowMs) const;
-  Color statusColor(uint32_t nowMs) const;
+  Color ledColor(int arm, int led, uint64_t nowMs) const;
+  Color statusColor(uint64_t nowMs) const;
   bool commanded() const { return anyCommand; }
   uint16_t clockKhz() const { return state.clockKhz; }
   void setPowerGood(bool good) { powerGood = good; }
@@ -126,6 +132,7 @@ class Renderer {
 
   // True once after an accepted `U` line: the app then switches the UART to firmware-update frames.
   bool takeUpdateRequest();
+  bool updateRequestPending() const { return updateRequested; }
   const LightState &lights() const { return state; }
 
  private:
@@ -144,11 +151,13 @@ class Renderer {
   bool powerGood;
   uint32_t imageCrc;
   bool updateRequested;
-  uint32_t lastFrameMs;
-  uint32_t lastReplyMs;
+  uint64_t lastFrameMs;
+  uint64_t lastReplyMs;
+  bool anyReply;
   bool lastReplyError;
+  uint8_t blankCount[ARM_COUNT];  // LEDs to send dark once after N shrinks, so the dropped ones go off
 
-  void finishLine(uint32_t nowMs);
+  void finishLine(uint64_t nowMs);
   int checkChecksum();
   int applyLine(char *text, bool *statusRequested, bool *updateRequest);
   int applyCommand(char **tokens, int tokenCount);

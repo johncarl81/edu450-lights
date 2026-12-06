@@ -39,6 +39,13 @@
 #define STATUS_FRAME_MS 20
 
 #define BOOT_WINDOW_MS 500
+// Bytes handled per pass of the main or update loop, so a flood on the UART can't starve rendering or the
+// watchdog.
+#define READ_BUDGET_BYTES 64
+#define UPDATE_READ_BUDGET_BYTES 256
+// TX is unbuffered (a write blocks on the 32-byte UART FIFO, and availableForWrite() only says whether one byte
+// fits), so replies beyond this many per pass are dropped: about 22 ms of blocking at most.
+#define REPLIES_PER_PASS 4
 #define WATCHDOG_MS 4000
 #define UPDATE_REBOOT_DELAY_MS 50
 
@@ -66,7 +73,7 @@ UpdateReceiver updater;
 FlashStaging staging;
 uint32_t imageCrc = 0;
 
-uint32_t lastStatusMs = 0;
+uint64_t lastStatusMs = 0;
 
 void startProfiledMachine() {
   uint offset = pio_add_program(lightsPio, &profiled_program);
@@ -118,16 +125,25 @@ void applyProfiledClock() {
   pio_sm_set_clkdiv(lightsPio, profiledMachine, divider);
 }
 
+// Milliseconds since reset, 64-bit: millis() is 32-bit and wraps after 49.7 days.
+uint64_t nowMs() {
+  return time_us_64() / 1000;
+}
+
+// The WS2812 latches a colour after its data line has been idle low for at least 50 us (280 us on newer
+// parts). Writing only into an empty FIFO, and at most every STATUS_FRAME_MS, leaves it that gap.
 void showStatus(uint8_t red, uint8_t green, uint8_t blue) {
   // WS2812 wants GRB, MSB first, in the top 24 bits.
   uint32_t grb = ((uint32_t) green << 16) | ((uint32_t) red << 8) | blue;
-  pio_sm_put(lightsPio, statusMachine, grb << 8);
+  if (pio_sm_is_tx_fifo_empty(lightsPio, statusMachine)) {
+    pio_sm_put(lightsPio, statusMachine, grb << 8);
+  }
 }
 
-void updateStatusLed(uint32_t nowMs) {
-  if (nowMs - lastStatusMs >= STATUS_FRAME_MS) {
-    lastStatusMs = nowMs;
-    Color color = renderer.statusColor(nowMs);
+void updateStatusLed(uint64_t now) {
+  if (now - lastStatusMs >= STATUS_FRAME_MS) {
+    lastStatusMs = now;
+    Color color = renderer.statusColor(now);
     showStatus(color.red, color.green, color.blue);
   }
 }
@@ -137,20 +153,29 @@ void sendLine(const char *text) {
   Serial1.print('\n');
 }
 
-void pushDarkFrame() {
-  static Renderer dark;
-  dark.begin();
-  size_t wordCount = dark.encodeFrame(0, frameWords);
+void pushFrame(size_t wordCount) {
   for (size_t i = 0; i < wordCount; i++) {
     pio_sm_put_blocking(lightsPio, profiledMachine, frameWords[i]);
   }
 }
 
-// Feeds the UART into the parser and answers each line; returns true once a `U` line has been accepted.
-bool readCommands(uint32_t nowMs) {
-  while (Serial1.available() > 0) {
-    if (renderer.receive((char) Serial1.read(), nowMs)) {
-      sendLine(renderer.reply());
+// Every LED any arm can have goes dark, whatever N currently says.
+void pushDarkFrame() {
+  pushFrame(encodeDarkFrame(frameWords));
+}
+
+// Feeds up to READ_BUDGET_BYTES from the UART into the parser and answers each line. Stops as soon as a `U`
+// line is accepted, leaving the bytes after it for the updater. Returns true once that has happened.
+bool readCommands(uint64_t now) {
+  int budget = READ_BUDGET_BYTES;
+  int replies = 0;
+  while (budget > 0 && Serial1.available() > 0 && !renderer.updateRequestPending()) {
+    budget--;
+    if (renderer.receive((char) Serial1.read(), now)) {
+      rp2040.wdt_reset();
+      if (replies++ < REPLIES_PER_PASS) {
+        sendLine(renderer.reply());
+      }
     }
   }
   return renderer.takeUpdateRequest();
@@ -163,21 +188,31 @@ void runUpdate() {
   char ready[48];
   snprintf(ready, sizeof(ready), "UPDATE READY chunk=%d resident=%d", UPDATE_MAX_CHUNK, RESIDENT_BYTES);
   sendLine(ready);
-  updater.begin(&staging, millis());
-  uint32_t flashUntilMs = 0;
+  updater.begin(&staging, nowMs());
+  uint64_t flashUntilMs = 0;
   bool flashIsError = false;
-  while (updater.poll(millis()) == UPDATE_RUNNING) {
+  while (updater.poll(nowMs()) == UPDATE_RUNNING) {
     rp2040.wdt_reset();
-    while (Serial1.available() > 0 && updater.outcome() == UPDATE_RUNNING) {
-      if (updater.receive((uint8_t) Serial1.read(), millis())) {
-        sendLine(updater.reply());
+    int budget = UPDATE_READ_BUDGET_BYTES;
+    int replies = 0;
+    while (budget > 0 && Serial1.available() > 0 && updater.outcome() == UPDATE_RUNNING) {
+      budget--;
+      if (updater.receive((uint8_t) Serial1.read(), nowMs())) {
+        rp2040.wdt_reset();
+        if (replies++ < REPLIES_PER_PASS) {
+          sendLine(updater.reply());
+        }
         flashIsError = updater.reply()[0] == 'N';
-        flashUntilMs = millis() + UPDATE_FLASH_MS;
+        flashUntilMs = nowMs() + UPDATE_FLASH_MS;
       }
     }
-    uint8_t level = (int32_t) (flashUntilMs - millis()) > 0 ? UPDATE_FLASH_LEVEL : UPDATE_STATUS_LEVEL;
-    bool flashing = level == UPDATE_FLASH_LEVEL;
-    showStatus(level, flashing && !flashIsError ? level : 0, flashing && flashIsError ? 0 : level);
+    uint64_t now = nowMs();
+    if (now - lastStatusMs >= STATUS_FRAME_MS) {
+      lastStatusMs = now;
+      bool flashing = now < flashUntilMs;
+      uint8_t level = flashing ? UPDATE_FLASH_LEVEL : UPDATE_STATUS_LEVEL;
+      showStatus(level, flashing && !flashIsError ? level : 0, flashing && flashIsError ? 0 : level);
+    }
   }
   if (updater.outcome() == UPDATE_COMMITTED) {
     Serial1.flush();
@@ -192,46 +227,50 @@ void setup() {
   asm volatile("" : : "r"(IMAGE_MARKER));
   rp2040.wdt_begin(WATCHDOG_MS);
   pinMode(POWER_GOOD_PIN, INPUT);
-  imageCrc = crc32Continue(0, (const uint8_t *) XIP_BASE, (uint32_t) &__flash_binary_end - XIP_BASE);
+  uint32_t imageLength = (uint32_t) &__flash_binary_end - XIP_BASE;
+  imageCrc = crc32Continue(0, (const uint8_t *) XIP_BASE, imageLength);
   renderer.begin();
   renderer.setImageCrc(imageCrc);
   startProfiledMachine();
   startStatusMachine();
   applyProfiledClock();
+  // After a reboot without a power cut (watchdog, update) the LEDs still show their last colours, and the
+  // renderer only drives the first N per arm.
+  pushDarkFrame();
 
   Serial1.setTX(PI_TX_PIN);
   Serial1.setRX(PI_RX_PIN);
   Serial1.setFIFOSize(PI_RX_BUFFER_BYTES);
   Serial1.begin(PI_BAUD);
 
-  char boot[40];
-  snprintf(boot, sizeof(boot), "BOOT fw=%d img=%08lX", FIRMWARE_VERSION, (unsigned long) imageCrc);
+  // len= is the image length the CRC covers: edu450-lights flash checks it against the file it sent, which may
+  // be longer (a UF2 is padded to whole 256-byte blocks).
+  char boot[56];
+  snprintf(boot, sizeof(boot), "BOOT fw=%d img=%08lX len=%lu", FIRMWARE_VERSION, (unsigned long) imageCrc,
+           (unsigned long) imageLength);
   sendLine(boot);
-  uint32_t windowStartMs = millis();
-  while (millis() - windowStartMs < BOOT_WINDOW_MS) {
+  uint64_t windowStartMs = nowMs();
+  while (nowMs() - windowStartMs < BOOT_WINDOW_MS) {
     rp2040.wdt_reset();
-    if (readCommands(millis())) {
+    if (readCommands(nowMs())) {
       runUpdate();
     }
+    updateStatusLed(nowMs());
   }
 }
 
 void loop() {
-  uint32_t nowMs = millis();
+  uint64_t now = nowMs();
   rp2040.wdt_reset();
-  if (readCommands(nowMs)) {
+  if (readCommands(now)) {
     runUpdate();
   }
   renderer.setPowerGood(digitalRead(POWER_GOOD_PIN) == HIGH);
   if (renderer.clockKhz() != appliedClockKhz) {
     applyProfiledClock();
   }
-  // Boot state needs no special case: every pattern starts off, so the arms get dark frames once a second.
-  if (renderer.frameDue(nowMs)) {
-    size_t wordCount = renderer.encodeFrame(nowMs, frameWords);
-    for (size_t i = 0; i < wordCount; i++) {
-      pio_sm_put_blocking(lightsPio, profiledMachine, frameWords[i]);
-    }
+  if (renderer.frameDue(now)) {
+    pushFrame(renderer.encodeFrame(now, frameWords));
   }
-  updateStatusLed(nowMs);
+  updateStatusLed(now);
 }

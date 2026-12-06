@@ -80,10 +80,40 @@ class FrameFormatTest(RendererTestCase):
         colors = self.board.colors(0)
 
         self.assertEqual(colors["FR"], [FULL_RED] + [OFF] * 6 + [FULL_GREEN])
-        self.assertEqual(colors["FL"], [])
+        # N 0 drops FL's two LEDs: the first frame sends them dark, later frames leave the port idle.
+        self.assertEqual(colors["FL"], [OFF, OFF])
+        self.assertEqual(self.board.colors(1)["FL"], [])
+
+
+class DarkFrameTest(RendererTestCase):
+
+    def testDarkFrameTurnsOffEveryLedAnArmCanHave(self):
+        colors = self.board.dark_frame_colors()
+
+        self.assertEqual(colors, {arm: [OFF] * 16 for arm in ARMS})
+
+    def testShrinkingNSendsTheDroppedLedsDarkOnce(self):
+        self.send("L 100;N FR 8;C FR FFFFFF")
+        self.board.encode_frame(0)
+
+        self.send("N FR 2", 1)
+
+        self.assertEqual(self.board.colors(2)["FR"], [FULL_WHITE] * 2 + [OFF] * 6)
+        self.assertEqual(self.board.colors(3)["FR"], [FULL_WHITE] * 2)
 
 
 class PatternTest(RendererTestCase):
+
+    def testTimingCarriesOnPastThe32BitMillisecondWrap(self):
+        # 2^32 ms is 49.7 days. A 32-bit clock would restart the 2 s strobe there: 2^32 mod 2000 = 1296.
+        wrap_ms = 1 << 32
+        cycle_start = wrap_ms + (2000 - wrap_ms % 2000)
+        self.send("L 100;K FR FFFFFF 40 1960", wrap_ms - 5000)
+
+        self.assertEqual(self.board.colors(cycle_start + 10)["FR"][0], FULL_WHITE)
+        self.assertEqual(self.board.colors(cycle_start + 100)["FR"][0], OFF)
+        self.assertEqual(self.send("?", wrap_ms + 3000).split(" ")[5], f"up={(wrap_ms + 3000) // 1000}")
+
 
     def testBootStateIsDark(self):
         self.assertEqual(self.board.colors(0), {arm: [OFF, OFF] for arm in ARMS})
@@ -151,6 +181,19 @@ class PatternTest(RendererTestCase):
 
 
 class ParserTest(RendererTestCase):
+
+    def testCarriageReturnAfterAFullLengthLineIsAccepted(self):
+        body = "C FR" + " " * (247 - len("C FR FF0000")) + " FF0000"
+        line = with_checksum(body)
+
+        self.assertEqual(len(line), 250)
+        self.assertEqual(self.board.receive(line.encode() + b"\r\n", 0), "OK")
+        self.assertEqual(self.board.receive(line.encode() + b"X\n", 0), "ERR 6 line too long")
+
+    def testLineWithNoCommandIsRejected(self):
+        self.assertEqual(self.board.receive(b"*00\n", 0), "ERR 10 no command")
+        self.assertEqual(self.board.receive(with_checksum(";;;").encode() + b"\n", 0), "ERR 10 no command")
+        self.assertEqual(self.board.status_color(1500), (0, 0, 12), "a rejected line is not a first command")
 
     def testEveryLineGetsOneReply(self):
         self.assertEqual(self.send("C ALL FF0000"), "OK")

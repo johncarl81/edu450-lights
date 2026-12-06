@@ -94,6 +94,16 @@ class BoardDecoder:
         return {arm: list(decoder.leds) for arm, decoder in self.arms.items()}
 
 
+def arm_dark(leds: list[Rgb]) -> bool:
+    return all(led == (0, 0, 0) for led in leds)
+
+
+def arm_shows(leds: list[Rgb], expected: list[Rgb]) -> bool:
+    """The arm's first LEDs show expected, and any further down the chain (which the board blanks at boot and
+    when N shrinks) are dark."""
+    return leds[:len(expected)] == expected and arm_dark(leds[len(expected):])
+
+
 def decode_words(words: list[int]) -> dict[str, list[Rgb]]:
     decoder = BoardDecoder()
     decoder.feed_words(words)

@@ -10,6 +10,7 @@ import pytest
 
 
 from emulator import FIRMWARE_UF2, emulator_available, run_emulator  # noqa: E402
+from profiled_decoder import arm_dark  # noqa: E402
 from reference import ReferenceBoard, colors_match, with_checksum  # noqa: E402
 
 from edu450_lights.scenes import ArmStatus, NavScheme, scene_for  # noqa: E402
@@ -44,21 +45,26 @@ class EmulatedFirmwareTest(unittest.TestCase):
     def testRepliesToEveryLine(self):
         boot, *replies = self.output["replies"].splitlines()
 
-        self.assertEqual(boot, f"BOOT fw=2 img={zlib.crc32(FIRMWARE_UF2.with_suffix('.bin').read_bytes()):08X}")
+        binary = FIRMWARE_UF2.with_suffix(".bin").read_bytes()
+        self.assertEqual(boot, f"BOOT fw=2 img={zlib.crc32(binary):08X} len={len(binary)}")
 
         self.assertEqual(replies[0], "OK")
         self.assertTrue(replies[1].startswith("ERR 7"), replies)
-        self.assertRegex(replies[2], rf"^OK fw=2 L=40 clk=400 pg=\d up=1 img={boot.split('img=')[1]}$")
+        self.assertRegex(replies[2], rf"^OK fw=2 L=40 clk=400 pg=\d up=1 img={boot.split('img=')[1].split(' ')[0]}$")
         self.assertEqual(replies[3:], ["OK", "OK"])
 
-    def testRenderingStartsAfterTheBootWindow(self):
-        self.assertGreaterEqual(self.frames[0].start_ms, BOOT_WINDOW_MS)
+    def testBootSendsEveryLedDarkThenRendersAfterTheWindow(self):
+        dark, *rendered = self.frames
+
+        self.assertEqual(dark.arms, {arm: [(0, 0, 0)] * 16 for arm in dark.arms})
+        self.assertLess(dark.start_ms, BOOT_WINDOW_MS)
+        self.assertGreaterEqual(rendered[0].start_ms, BOOT_WINDOW_MS)
 
     def testArmsDarkUntilFirstCommand(self):
         before = [frame for frame in self.frames if frame.start_ms < SENDS[0][0]]
 
         self.assertTrue(before)
-        self.assertTrue(all(leds == [(0, 0, 0)] * 2 for frame in before for leds in frame.arms.values()))
+        self.assertTrue(all(arm_dark(leds) for frame in before for leds in frame.arms.values()))
 
     def testEveryFrameIsWhatTheProtocolSays(self):
         reference = ReferenceBoard()
