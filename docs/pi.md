@@ -36,7 +36,12 @@ computer with a 3.3 V UART works the same way; only the setup below is Pi-specif
 | `edu450-lights send LINE…` | send command lines ([protocol](protocol.md)); the checksum is added, each reply printed |
 | `edu450-lights flash IMAGE` | update the board's firmware over the UART ([firmware updates](flashing.md)) |
 
-Common options: `--port` (the board's UART, default `/dev/ttyAMA3`), `--scheme freefly|aviation` and
+`send` and `scene` take the board for a moment: a running `edu450-lights run` lets go of the port while they talk to
+the board (so it can't swallow the replies), then carries on, and its 2 s refresh restores its own scene. To keep
+yours, stop the service first (`sudo systemctl stop edu450-lights`).
+
+Common options: `--port` (the board's UART, default `/dev/ttyAMA3`), `--lock-path` (the lock every program using
+the board shares, default `/run/lock/lights-board.lock`), `--scheme freefly|aviation` and
 `--brightness 0-100` (for `run` and `scene`).
 
 ## Follow the autopilot

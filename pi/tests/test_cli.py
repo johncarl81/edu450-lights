@@ -4,7 +4,11 @@ from types import SimpleNamespace
 from pymavlink import mavutil
 
 from edu450_lights.autopilot import autopilots_seen, is_autopilot, read_config, wait_for_autopilot
-from edu450_lights.cli import STATUSES, build_parser, send_lines
+import tempfile
+from pathlib import Path
+
+from edu450_lights.board_lock import hold_board
+from edu450_lights.cli import STATUSES, BoardBusyError, board_session, build_parser, line_problem, send_lines
 from edu450_lights.protocol import with_checksum
 from edu450_lights.scenes import ArmStatus
 
@@ -180,6 +184,36 @@ class AutopilotSelectionTest(unittest.TestCase):
     def testSysidOption(self):
         self.assertEqual(build_parser().parse_args(["run", "--sysid", "4"]).sysid, 4)
         self.assertIsNone(build_parser().parse_args(["run"]).sysid)
+
+
+class SendValidationTest(unittest.TestCase):
+
+    def testOrdinaryLinesPass(self):
+        self.assertIsNone(line_problem("L 40;C ALL FF0000"))
+        self.assertIsNone(line_problem("?"))
+
+    def testRejectsWhatWouldBreakTheLine(self):
+        for line in ("", "   ", "C ALL FF0000\nX ALL", "C ALL FF0000*00", "C ALL FFFFFF é", "C" * 248):
+            self.assertIsNotNone(line_problem(line), repr(line))
+
+    def testLongestLineThatFits(self):
+        self.assertIsNone(line_problem("C" * 247))
+
+    def testSendRefusesBadLinesBeforeOpeningThePort(self):
+        args = build_parser().parse_args(["send", "C ALL FF0000*12", "--port", "/nonexistent"])
+
+        self.assertEqual(args.handler(args), 2)
+
+
+class BoardSessionTest(unittest.TestCase):
+
+    def testBusyWhileAnotherProgramHoldsTheBoard(self):
+        with tempfile.TemporaryDirectory() as directory:
+            lock_path = str(Path(directory) / "board.lock")
+            with hold_board(lock_path):
+                with self.assertRaises(BoardBusyError):
+                    with board_session("/nonexistent", lock_path, wait_s=0.2):
+                        pass
 
 
 if __name__ == "__main__":

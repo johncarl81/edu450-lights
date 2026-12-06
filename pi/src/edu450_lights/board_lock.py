@@ -19,12 +19,29 @@ LOCK_WAIT_S = 5.0
 LOCK_POLL_S = 0.1
 
 
+class LockUnavailableError(OSError):
+    """The lock file can't be created or opened, so the board can't be shared safely."""
+
+
+_warned_unreadable: set[str] = set()
+
+
 def board_update_in_progress(lock_path: str = BOARD_LOCK_PATH) -> bool:
-    """True while `edu450-lights flash` holds the lock. A missing lock directory means nobody can be flashing."""
+    """True while `edu450-lights flash` (or `send`/`scene`) holds the lock.
+
+    Only checks, so it never creates the file: no lock file means nobody has taken it. A lock file this process can't
+    open (made 0600 by another user, before hold_board() set its mode) counts as held: it fails safe, and says why.
+    """
     try:
-        descriptor = os.open(lock_path, os.O_RDONLY | os.O_CREAT, 0o666)
-    except OSError:
+        descriptor = os.open(lock_path, os.O_RDONLY)
+    except FileNotFoundError:
         return False
+    except OSError as e:
+        if lock_path not in _warned_unreadable:
+            print(f"[board-lock] cannot open {lock_path} ({e.strerror}); treating the board as busy. Remove the "
+                  "file, or give it mode 0666", flush=True)
+            _warned_unreadable.add(lock_path)
+        return True
     try:
         fcntl.flock(descriptor, fcntl.LOCK_SH | fcntl.LOCK_NB)
         fcntl.flock(descriptor, fcntl.LOCK_UN)
@@ -35,10 +52,37 @@ def board_update_in_progress(lock_path: str = BOARD_LOCK_PATH) -> bool:
         os.close(descriptor)
 
 
+def _open_for_locking(lock_path: str) -> int:
+    """Open the lock file, creating it readable by everyone so every user's checks can see the lock.
+
+    An existing file is opened without O_CREAT: with fs.protected_regular, root's O_CREAT on another user's file in a
+    sticky directory such as /run/lock fails with EACCES even though the file exists.
+    """
+    try:
+        return os.open(lock_path, os.O_RDONLY)
+    except FileNotFoundError:
+        pass
+    try:
+        descriptor = os.open(lock_path, os.O_RDONLY | os.O_CREAT, 0o666)
+    except FileNotFoundError as e:
+        raise LockUnavailableError(f"{os.path.dirname(lock_path) or '.'} does not exist; choose another lock path "
+                                   "(--lock-path) that every program using the board can reach") from e
+    except OSError as e:
+        raise LockUnavailableError(f"cannot create {lock_path}: {e.strerror}") from e
+    try:
+        os.fchmod(descriptor, 0o666)
+    except PermissionError:
+        pass
+    return descriptor
+
+
 @contextmanager
 def hold_board(lock_path: str = BOARD_LOCK_PATH, wait_s: float = LOCK_WAIT_S) -> Iterator[None]:
-    """Exclusive use of the board's UART, for `edu450-lights flash`."""
-    descriptor = os.open(lock_path, os.O_RDONLY | os.O_CREAT, 0o666)
+    """Exclusive use of the board's UART, for `edu450-lights flash`, `send` and `scene`."""
+    try:
+        descriptor = _open_for_locking(lock_path)
+    except PermissionError as e:
+        raise LockUnavailableError(f"cannot open {lock_path}: {e.strerror}") from e
     deadline = time.monotonic() + wait_s
     locked = False
     try:

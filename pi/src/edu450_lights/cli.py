@@ -15,8 +15,9 @@ import signal
 import sys
 import time
 import zlib
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Callable
+from typing import Callable, Iterator
 
 import serial
 from pymavlink import mavutil
@@ -30,11 +31,11 @@ from edu450_lights.autopilot import (
     request_streams,
     wait_for_autopilot,
 )
-from edu450_lights.board_lock import BOARD_LOCK_PATH, board_update_in_progress
-from edu450_lights.flash import BoardPort, FlashError, load_image, update_board
+from edu450_lights.board_lock import BOARD_LOCK_PATH, LOCK_WAIT_S, LockUnavailableError, hold_board
+from edu450_lights.flash import LINK_RELEASE_S, BoardPort, FlashError, load_image, update_board
 from edu450_lights.link import ArmLightLink, check_scenes
 from edu450_lights.mavlink_state import STATE_MESSAGES, VehicleState, expire_stale, link_lost, update_state
-from edu450_lights.protocol import BAUD, DEFAULT_PORT
+from edu450_lights.protocol import BAUD, DEFAULT_PORT, LINE_MAX_CHARS, with_checksum
 from edu450_lights.scenes import DEFAULT_BRIGHTNESS_PERCENT, ArmStatus, NavScheme, arm_status_for, scene_for
 
 DEFAULT_MAVLINK = "/dev/serial0"
@@ -67,12 +68,31 @@ def brightness(value: str) -> int:
     return percent
 
 
-def open_board(port: str) -> serial.Serial:
-    if board_update_in_progress():
-        raise BoardBusyError("`edu450-lights flash` is updating the board; try again when it is done")
-    board = serial.Serial(port, BAUD, timeout=0, write_timeout=0.5)
-    board.reset_input_buffer()
-    return board
+@contextmanager
+def board_session(port: str, lock_path: str, wait_s: float = LOCK_WAIT_S) -> Iterator[serial.Serial]:
+    """The board's UART to ourselves: take the lock, so a running `edu450-lights run` lets go of the port and can't
+    swallow the board's replies, then open it. `run` resumes, and restores its own scene, when this ends."""
+    try:
+        with hold_board(lock_path, wait_s):
+            time.sleep(LINK_RELEASE_S)
+            with serial.Serial(port, BAUD, timeout=0, write_timeout=0.5) as board:
+                board.reset_input_buffer()
+                yield board
+    except TimeoutError as e:
+        raise BoardBusyError(f"{e}: a firmware update or another command is using the board") from e
+
+
+def line_problem(line: str) -> str | None:
+    """Why a command line can't be sent as typed, or None. The checksum is added here, so the line has none."""
+    if not line.strip():
+        return "blank line"
+    if not line.isascii() or not line.isprintable():
+        return "only printable ASCII is allowed (no newlines or control characters)"
+    if "*" in line:
+        return "no '*': the checksum is added for you"
+    if len(with_checksum(line)) > LINE_MAX_CHARS:
+        return f"too long: {LINE_MAX_CHARS - 3} characters at most"
+    return None
 
 
 def send_lines(board, lines: list[str], output: Callable[[str], None] = log) -> int:
@@ -99,7 +119,7 @@ def run(args: argparse.Namespace) -> int:
         log(f"ERROR: {e}")
         return 2
     conn = mavutil.mavlink_connection(args.mavlink, baud=args.baud)
-    link = ArmLightLink(args.port, args.brightness)
+    link = ArmLightLink(args.port, args.brightness, lock_path=args.lock_path)
 
     def show(status: ArmStatus) -> None:
         link.update(scene_for(status, scheme), time.monotonic())
@@ -171,12 +191,18 @@ def scene(args: argparse.Namespace) -> int:
         log("name a status, or --list them")
         return 2
     line = scene_for(STATUSES[args.status], NavScheme(args.scheme)).line(args.brightness)
-    with open_board(args.port) as board:
+    with board_session(args.port, args.lock_path) as board:
         return 1 if send_lines(board, [line]) else 0
 
 
 def send(args: argparse.Namespace) -> int:
-    with open_board(args.port) as board:
+    problems = [(line, line_problem(line)) for line in args.lines]
+    for line, problem in problems:
+        if problem is not None:
+            log(f"not sent: {line!r}: {problem}")
+    if any(problem is not None for _, problem in problems):
+        return 2
+    with board_session(args.port, args.lock_path) as board:
         return 1 if send_lines(board, args.lines) else 0
 
 
@@ -185,7 +211,7 @@ def flash(args: argparse.Namespace) -> int:
     log(f"{args.image}: {len(image)} bytes, CRC32 {zlib.crc32(image):08X}")
     try:
         result = update_board(args.port, args.baud, image, args.recover, args.lock_path, log)
-    except (FlashError, TimeoutError, serial.SerialException) as e:
+    except (FlashError, TimeoutError, LockUnavailableError, serial.SerialException) as e:
         log(f"FAILED: {e}")
         return 1
     log(f"done: {result.image_bytes} bytes in {result.seconds:.1f} s, {result.resends} resends; "
@@ -202,6 +228,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     def board_options(command: argparse.ArgumentParser) -> None:
         command.add_argument("--port", default=DEFAULT_PORT, help=f"The board's UART (default: {DEFAULT_PORT})")
+        command.add_argument("--lock-path", default=BOARD_LOCK_PATH,
+                             help=f"Lock shared by every program using the board (default: {BOARD_LOCK_PATH})")
 
     def look_options(command: argparse.ArgumentParser) -> None:
         command.add_argument("--scheme", choices=[scheme.value for scheme in NavScheme],
@@ -241,7 +269,6 @@ def build_parser() -> argparse.ArgumentParser:
     flash_command.add_argument("--baud", type=int, default=BAUD, help=f"Baud rate (default: {BAUD})")
     flash_command.add_argument("--recover", action="store_true",
                                help="Wait for the board to boot (power-cycle it) and catch it in its boot window")
-    flash_command.add_argument("--lock-path", default=BOARD_LOCK_PATH, help=f"Board lock (default: {BOARD_LOCK_PATH})")
     board_options(flash_command)
     flash_command.set_defaults(handler=flash)
     return parser
@@ -251,7 +278,7 @@ def main(argv: list[str] | None = None) -> None:
     args = build_parser().parse_args(argv)
     try:
         sys.exit(args.handler(args))
-    except (BoardBusyError, serial.SerialException) as e:
+    except (BoardBusyError, LockUnavailableError, serial.SerialException) as e:
         log(f"ERROR: {e}")
         sys.exit(1)
 
