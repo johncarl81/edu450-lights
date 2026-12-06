@@ -1,0 +1,103 @@
+# EDU-450 lights + power board
+
+An open-hardware lights and power board for the Hexsoon EDU-450 quadcopter (and other 30.5 mm stacks). An RP2040
+drives the four ProfiLED arm-light modules, a 5 V / 5 A buck powers a companion computer such as a Raspberry Pi, and
+a second 5 V / 2 A buck gives the flight controller a backup supply on its POWER2 port. The companion computer
+reads the autopilot's state over MAVLink and tells the board what to show: orientation colours, an anti-collision
+strobe, and arming, mode, failsafe, battery and GPS/EKF status.
+
+> **Status: not built yet.** The v1 board is designed, routed and DRC-clean, with fabrication files for JLCPCB and
+> PCBWay, but no board has been fabricated or tested. Its power stages are being re-laid out now. The firmware and
+> the companion-computer software are complete and pass their tests against a simulator and an RP2040 emulator, not
+> yet against real hardware. Treat everything here as a work in progress.
+
+## Pictures
+
+<!-- TODO: these board renders are from the v1 layout. They will be replaced after the power-stage re-layout;
+     keep the file names, so the new renders drop in without touching this README. -->
+
+![The lights + power board, top side, three-quarter view: RP2040 in the middle, four 7-pin arm ports on the side
+edges, the companion-computer UART and USB-C on the rear extension](docs/renders/board_top.png)
+
+*Top side: RP2040, the four arm-light ports (JST-GH 7-pin) on the side edges, UART and USB-C on the rear extension.*
+
+![The board's underside: the two buck regulators with their inductors, and the POWER2 connector under the rear
+extension](docs/renders/board_bottom.png)
+
+*Underside: the 5 V / 5 A and 5 V / 2 A buck regulators, and the POWER2 backup-power connector.*
+
+![The board fitted under a 4-in-1 ESC in the EDU-450 frame, seen from the rear quarter, with the UART, USB-C,
+BOOTSEL, POWER2 and arm-light leads labelled](docs/renders/board_in_frame.png)
+
+*In the frame, under a 30.5 mm 4-in-1 ESC: everything you plug in is reachable from the rear.*
+
+![Top-down view of the frame with the ESC lifted out: the board between the four arm roots, each arm's LED
+lead plugged into the port facing it](docs/renders/board_top_down_no_esc.png)
+
+*Top down, ESC lifted out: each arm's LED lead plugs into the port facing it.*
+
+![Animation of the four arms' lights through a simulated flight: disarmed, armed with a strobe, autonomous, failsafe,
+battery low, landing](docs/renders/lights_sim_flight.gif)
+
+*A simulated flight, drawn from the colours decoded out of the real firmware's output (2× speed).*
+
+## What it does
+
+- **Arm lights.** Four ProfiLED ports, each with its own buffered 5 V clock and data line, wired in the Hexsoon
+  PDB-40A LED-port order so the kit's arm plugs fit 1:1. Steady, blink, breathe and chase patterns per LED, timed on
+  the board's own clock.
+- **Companion-computer power.** 3S–6S in, 5.13 V at up to 5 A out on two solder pads.
+- **Flight-controller backup power.** 5.17 V at up to 2 A on a Cube-style POWER2 connector, with battery voltage
+  sensing on pin 4.
+- **One UART for everything.** The companion computer sends scenes as checksummed text lines, and updates the
+  firmware over the same three wires.
+- **The board decides nothing.** It draws what it was last told and keeps drawing it if the companion computer goes
+  quiet. All vehicle logic is in the Python package, where it is easy to test and change.
+
+## Repository layout
+
+| Path | What |
+|---|---|
+| [`hardware/`](hardware/) | KiCad project, generated from `design.py` (parts, nets) and `layout.py` (placement); fab outputs in `fab/` (JLCPCB) and `fab_pcbway/`; ordering notes; early Arduino prototypes in `prototypes/` |
+| [`firmware/`](firmware/) | RP2040 firmware (Arduino-Pico, PlatformIO), its PC build for the simulator, and an rp2040js harness that runs the real binary |
+| [`pi/`](pi/) | `edu450_lights`, the Python package and `edu450-lights` command for the companion computer |
+| [`sim/`](sim/) | Simulator and its tests: the Pi code driving the firmware's own renderer, decoded back to LED colours |
+| [`docs/`](docs/) | User guide, engineering docs, wiring diagrams, renders ([index](docs/README.md)) |
+| [`tools/`](tools/) | Repository tooling |
+
+## Quick start
+
+On the companion computer (Raspberry Pi: enable UART3 with `dtoverlay=uart3` in `/boot/firmware/config.txt`):
+
+```bash
+uv tool install ./pi
+edu450-lights scene --list
+edu450-lights send "?"                                   # OK fw=2 L=30 clk=400 pg=1 up=12 img=...
+edu450-lights run --mavlink /dev/serial0 --baud 921600   # the arms follow the autopilot
+```
+
+For development, from the repository root:
+
+```bash
+uv run pytest -m "not slow"     # Pi package, firmware renderer on a virtual clock, end to end over a pty (~1 min)
+uv run pytest -m slow           # scripted flight and the emulator (several minutes; see firmware/README.md)
+cd firmware && PLATFORMIO_CORE_DIR=$PWD/.pio-core uv run --with platformio pio run   # firmware.uf2
+```
+
+## Documentation
+
+**Using it:** [quick start](docs/quick-start.md) · [installation and wiring](docs/installation.md) ·
+[first power-up](docs/bring-up.md) · [with a Raspberry Pi](docs/pi.md) · [standalone mode](docs/standalone.md)
+(coming) · [ArduPilot setup](docs/ardupilot.md) · [firmware updates](docs/flashing.md) ·
+[troubleshooting](docs/troubleshooting.md) · [safety](docs/safety.md) · [protocol](docs/protocol.md)
+
+**Engineering:** [requirements](docs/REQUIREMENTS.md) · [design](docs/DESIGN.md) · [validation](docs/VALIDATION.md) ·
+[building](docs/BUILDING.md) · [hardware notes](hardware/README.md) · [ordering](hardware/ORDER.md) ·
+[firmware and simulator](firmware/README.md)
+
+## Licence
+
+Hardware under [CERN-OHL-P-2.0](LICENSES/CERN-OHL-P-2.0.txt), software and firmware under [MIT](LICENSES/MIT.txt).
+[LICENSE.md](LICENSE.md) says which applies where. Contributions: [CONTRIBUTING.md](CONTRIBUTING.md).
+
+This is a hobby design for a flying machine with a LiPo battery. Build and fly it at your own risk.
