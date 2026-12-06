@@ -39,10 +39,12 @@ lead plugged into the port facing it](docs/renders/board_top_down_no_esc.png)
 
 *Top down, ESC lifted out: each arm's LED lead plugs into the port facing it.*
 
-![Animation of the four arms' lights through a simulated flight: disarmed, armed with a strobe, autonomous, failsafe,
-battery low, landing](docs/renders/lights_sim_flight.gif)
+![Animation of the EDU-450 from above, its four arms' lights through a simulated flight: disarmed, armed with a
+strobe, autonomous, failsafe, battery low, landing](docs/renders/lights_sim_edu450.gif)
 
-*A simulated flight, drawn from the colours decoded out of the real firmware's output (2× speed).*
+*A simulated flight on the EDU-450's real top view (arms A–D as on the kit), drawn from the colours decoded out of
+the real firmware's output (2× speed). [One panel per step](docs/renders/lights_sim_edu450_strip.png): dot = resting
+colour, ring = flash colour.*
 
 ## What it does
 
