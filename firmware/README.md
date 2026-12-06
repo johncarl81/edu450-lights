@@ -91,11 +91,19 @@ The toolchain lands in `.pio-core/`, inside this directory and git-ignored:
 ```bash
 cd firmware
 PLATFORMIO_CORE_DIR=$PWD/.pio-core uv run --with platformio pio run
-# -> .pio/build/lights_board/firmware.uf2   (45 kB flash, 12 kB RAM)
+# -> .pio/build/lights_board/firmware.uf2 and firmware.bin   (77 kB flash, 14 kB RAM)
 ```
 
 For a bench board that also takes bare lines typed without a checksum, add
 `-DALLOW_LINES_WITHOUT_CHECKSUM=1` to `build_flags` in `platformio.ini`. Don't fly that build.
+
+**The toolchain is pinned** in `platformio.ini`: the platform at commit `b106a27` and the Arduino-Pico core at
+`5ff4b2e` (1.60400.0).
+
+- **Why:** the first 12 kB of every image (boot2, the OTA stage and the LittleFS bounds) come from the core, and a
+  serial update must match the board's.
+- **The cost of changing it:** a rebuild on another core version would be refused over the UART and need USB.
+  Move the pins only together with a BOOTSEL flash.
 
 The first build downloads the toolchain, which takes about 7 minutes. Later builds take seconds.
 

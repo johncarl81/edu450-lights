@@ -15,13 +15,17 @@
 //
 // The boot ROM is Raspberry Pi's B1, from the rp2040js demo, fetched once into .cache/.
 
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { BasePeripheral, ConsoleLogger, GPIOPinState, LogLevel, RP2040 } from 'rp2040js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const BOOTROM_URL = 'https://raw.githubusercontent.com/wokwi/rp2040js/main/demo/bootrom.ts';
+// Pinned: rp2040js's demo copy of the B1 ROM at a fixed commit, checked against its SHA-256 before use.
+const BOOTROM_COMMIT = 'a4068f7b65aafd313a9bf41c1256252f7a0df0c6';
+const BOOTROM_URL = `https://raw.githubusercontent.com/wokwi/rp2040js/${BOOTROM_COMMIT}/demo/bootrom.ts`;
+const BOOTROM_SHA256 = '99f8a1f813ce3aa9415884de3fb6c5b962d3c6fa0394b05413ad3c7b3c39ec62';
 const BOOTROM_CACHE = path.join(HERE, '.cache', 'bootrom_b1.ts');
 export const FLASH_START = 0x10000000;
 const FLASH_BYTES = 2 * 1024 * 1024;
@@ -58,8 +62,13 @@ export async function loadBootrom() {
     fs.mkdirSync(path.dirname(BOOTROM_CACHE), { recursive: true });
     fs.writeFileSync(BOOTROM_CACHE, await response.text());
   }
+  const text = fs.readFileSync(BOOTROM_CACHE, 'utf8');
+  const digest = createHash('sha256').update(text).digest('hex');
+  if (digest !== BOOTROM_SHA256) {
+    throw new Error(`${BOOTROM_CACHE} has SHA-256 ${digest}, expected ${BOOTROM_SHA256}; delete it to fetch again`);
+  }
   // The file is a TypeScript Uint32Array literal; take the numbers only, never run it.
-  const body = fs.readFileSync(BOOTROM_CACHE, 'utf8').split('new Uint32Array([')[1].split('])')[0];
+  const body = text.split('new Uint32Array([')[1].split('])')[0];
   return new Uint32Array(body.match(/0x[0-9a-fA-F]+/g).map((word) => Number.parseInt(word, 16)));
 }
 
