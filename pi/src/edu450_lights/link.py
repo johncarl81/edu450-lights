@@ -17,6 +17,18 @@ from edu450_lights.scenes import DEFAULT_BRIGHTNESS_PERCENT, Scene
 
 REFRESH_INTERVAL_S = 2.0
 REOPEN_INTERVAL_S = 5.0
+# The board answers every line. This many unanswered lines in a row (10 s at the refresh rate) means it isn't hearing
+# us, or we aren't hearing it: unpowered, a broken wire, the wrong port.
+SILENT_AFTER_LINES = 5
+
+
+def check_scenes(scenes: list[Scene], brightness_percent: int) -> None:
+    """Fail at start-up, not in flight, if any scene doesn't fit one board line."""
+    for scene in scenes:
+        line = with_checksum(scene.line(brightness_percent))
+        if len(line) > LINE_MAX_CHARS:
+            raise ValueError(f"the {scene.status.value} scene is {len(line)} characters with its checksum; "
+                             f"the board takes {LINE_MAX_CHARS}")
 
 
 def open_serial(port: str):
@@ -39,7 +51,10 @@ class ArmLightLink:
         self._next_open = 0.0
         self._last_error: str | None = None
         self._received = b""
+        self._unanswered = 0
+        self._oversize_logged: set[str] = set()
         self.rejected_lines = 0
+        self.board_silent = False
 
     @property
     def connected(self) -> bool:
@@ -48,7 +63,12 @@ class ArmLightLink:
     def update(self, scene: Scene, now: float) -> None:
         line = with_checksum(scene.line(self._brightness_percent))
         if len(line) > LINE_MAX_CHARS:
-            raise ValueError(f"scene line is {len(line)} characters, the board takes {LINE_MAX_CHARS}: {line}")
+            # check_scenes() catches this at start-up; never crash the service in flight over it.
+            if line not in self._oversize_logged:
+                print(f"[arm-lights] not sent: {len(line)} characters, the board takes {LINE_MAX_CHARS}: {line}",
+                      flush=True)
+                self._oversize_logged.add(line)
+            return
         if board_update_in_progress(self._lock_path):
             self._pause()
             return
@@ -81,6 +101,7 @@ class ArmLightLink:
             self._serial.reset_input_buffer()
             self._sent_line = None
             self._received = b""
+            self._unanswered = 0
             self._last_error = None
             print(f"[arm-lights] connected to {self._port}", flush=True)
         except (serial.SerialException, OSError) as e:
@@ -91,6 +112,11 @@ class ArmLightLink:
             self._serial.write(line.encode("ascii") + b"\n")
             self._sent_line = line
             self._sent_at = now
+            self._unanswered += 1
+            if self._unanswered == SILENT_AFTER_LINES:
+                self.board_silent = True
+                print(f"[arm-lights] no reply to the last {SILENT_AFTER_LINES} lines on {self._port}: is the board "
+                      "powered, and J4 wired both ways?", flush=True)
         except (serial.SerialException, OSError) as e:
             self.close()
             self._fail(f"write to {self._port} failed: {e}", now)
@@ -104,6 +130,11 @@ class ArmLightLink:
             self._fail(f"read from {self._port} failed: {e}", now)
             return
         *replies, self._received = self._received.split(b"\n")
+        if replies:
+            if self.board_silent:
+                print("[arm-lights] the board is answering again", flush=True)
+            self._unanswered = 0
+            self.board_silent = False
         for reply in replies:
             text = reply.decode("ascii", errors="replace").strip()
             if text.startswith("ERR"):

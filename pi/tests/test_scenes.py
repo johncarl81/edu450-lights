@@ -3,7 +3,13 @@ import unittest
 import serial
 from pymavlink import mavutil
 
-from edu450_lights.link import REFRESH_INTERVAL_S, REOPEN_INTERVAL_S, ArmLightLink
+from edu450_lights.link import (
+    REFRESH_INTERVAL_S,
+    REOPEN_INTERVAL_S,
+    SILENT_AFTER_LINES,
+    ArmLightLink,
+    check_scenes,
+)
 from edu450_lights.mavlink_state import (
     COPTER_MODE_GUIDED,
     COPTER_MODE_LAND,
@@ -130,6 +136,42 @@ class ArmLightLinkTest(unittest.TestCase):
         link.update(ARMED_SCENE, REOPEN_INTERVAL_S)
 
         self.assertEqual(replacement.written, [sent_line(ARMED_SCENE)])
+
+    def testSilentBoardIsReportedAndClearedByAReply(self):
+        port = FakeSerial()
+        link = ArmLightLink(PORT, 40, FakeOpener([port]))
+
+        for index in range(SILENT_AFTER_LINES):
+            link.update(READY_SCENE, index * REFRESH_INTERVAL_S)
+        self.assertTrue(link.board_silent)
+
+        port.replies = b"OK\n"
+        link.update(READY_SCENE, SILENT_AFTER_LINES * REFRESH_INTERVAL_S)
+        self.assertFalse(link.board_silent)
+
+    def testAnsweringBoardIsNotSilent(self):
+        port = FakeSerial()
+        link = ArmLightLink(PORT, 40, FakeOpener([port]))
+
+        for index in range(SILENT_AFTER_LINES * 2):
+            port.replies = b"OK\n"
+            link.update(READY_SCENE, index * REFRESH_INTERVAL_S)
+
+        self.assertFalse(link.board_silent)
+
+    def testOversizeSceneIsSkippedNotRaised(self):
+        port = FakeSerial()
+        link = ArmLightLink(PORT, 40, FakeOpener([port]))
+        huge = Scene(ArmStatus.ARMED, ("C ALL FFFFFF",) * 30)
+
+        link.update(huge, 0.0)
+
+        self.assertEqual(port.written, [])
+
+    def testCheckScenesRejectsOversizeAtStartup(self):
+        check_scenes([scene_for(status, NavScheme.AVIATION) for status in ArmStatus], 100)
+        with self.assertRaises(ValueError):
+            check_scenes([Scene(ArmStatus.ARMED, ("C ALL FFFFFF",) * 30)], 40)
 
     def testCountsRejectedLines(self):
         port = FakeSerial(replies=b"OK\nERR 3 bad colour\nOK\nERR 1 unk")

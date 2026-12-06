@@ -13,6 +13,9 @@ been flashed. See [firmware updates](flashing.md).
 **The arms breathe magenta.** The Pi has no heartbeat from the autopilot: check `--mavlink` and `--baud` against the
 autopilot's port, and `SERIALn_PROTOCOL 2` ([ArduPilot setup](ardupilot.md)).
 
+**The log says "no reply to the last 5 lines".** `edu450-lights run` is sending but hears nothing back: the board
+is unpowered, J4 pin 2 (board → Pi) is open, or `--port` is wrong. It logs again when the board answers.
+
 **`edu450-lights send` prints `no reply`.** Nothing came back within 0.5 s: wiring, baud (the board is fixed at
 115200), the wrong `--port`, or the board unpowered.
 

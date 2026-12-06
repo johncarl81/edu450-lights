@@ -32,7 +32,7 @@ from edu450_lights.autopilot import (
 )
 from edu450_lights.board_lock import BOARD_LOCK_PATH, board_update_in_progress
 from edu450_lights.flash import BoardPort, FlashError, load_image, update_board
-from edu450_lights.link import ArmLightLink
+from edu450_lights.link import ArmLightLink, check_scenes
 from edu450_lights.mavlink_state import STATE_MESSAGES, VehicleState, expire_stale, link_lost, update_state
 from edu450_lights.protocol import BAUD, DEFAULT_PORT
 from edu450_lights.scenes import DEFAULT_BRIGHTNESS_PERCENT, ArmStatus, NavScheme, arm_status_for, scene_for
@@ -93,6 +93,11 @@ def run(args: argparse.Namespace) -> int:
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     scheme = NavScheme(args.scheme)
     log(f"autopilot on {args.mavlink} @ {args.baud} baud; board on {args.port}")
+    try:
+        check_scenes([scene_for(status, scheme) for status in ArmStatus], args.brightness)
+    except ValueError as e:
+        log(f"ERROR: {e}")
+        return 2
     conn = mavutil.mavlink_connection(args.mavlink, baud=args.baud)
     link = ArmLightLink(args.port, args.brightness)
 
