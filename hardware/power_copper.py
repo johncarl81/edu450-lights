@@ -90,7 +90,7 @@ def sw2():
     l2 = at("L2", "1")
     track("SW2", "B", 1.6, (pin8[0] - 0.1, pin8[1]), (l2[0], pin8[1]))
     boot_cap = at("C34", "2")
-    track("SW2", "B", 0.8, boot_cap, (boot_cap[0] - 0.5, l2[1] - 2.5))
+    track("SW2", "B", 1.0, boot_cap, (boot_cap[0] - 0.5, l2[1] - 2.5))
 
 
 def u1_input():

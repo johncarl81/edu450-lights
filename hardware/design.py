@@ -451,6 +451,36 @@ def build_parts():
 
 
 PARTS = build_parts()
+
+# ── Expected maximum current (A) through any single branch of each net, for power_checks.py's net-class audit ──
+# Loads: Pi 3 A on J2 (Pi 4 peak), arm LEDs 1.5 A (F3's hold current), Cube backup 2 A (the LMR36520's limit).
+# Inputs at the lowest 6S voltage (18 V) and ~90 % efficiency. +5V's 4.5 A total (Pi + LEDs) only flows in the
+# hand-drawn trunk from L1 to the output capacitors; POWER_PATHS below checks that copper by max-flow.
+CURRENTS = {
+    "VBAT_IN": 2.2, "VBAT": 2.2,                 # whole board: 1.5 A (U1) + 0.7 A (U2)
+    "VIN_PI": 1.5,                               # 5.13 V x 4.5 A / 0.9 / 18 V
+    "SW1": 5.0,                                  # LM76005 switch node: inductor peak at 4.5 A out
+    "+5V": 3.0,                                  # the Pi branch (the trunk carries 4.5 A: POWER_PATHS)
+    "+5V_LED_SW": 1.5, "+5V_LED": 1.5,           # F3 hold
+    "VIN_BKP": 0.7,                              # 5.17 V x 2 A / 0.88 / 18 V
+    "SW2": 2.0, "+5V_CUBE": 2.0,
+    "VBUS": 0.5, "+5V_MCU": 0.2, "+3V3": 0.15, "+1V1": 0.1, "STATUS_VDD": 0.05,
+}
+
+# Source -> loads for the current-capacity path check: (net, source pads, [(load pads, amps), ...]).
+POWER_PATHS = (
+    ("VBAT_IN", [("J1", "1")], [([("Q1", "5"), ("Q1", "6"), ("Q1", "7"), ("Q1", "8")], 2.2)]),
+    ("VBAT", [("Q1", "1"), ("Q1", "2"), ("Q1", "3")], [([("F1", "1")], 1.5), ([("F2", "1")], 0.7)]),
+    ("VIN_PI", [("F1", "2")], [([("U1", "20"), ("U1", "21"), ("U1", "22")], 1.5)]),
+    ("SW1", [("U1", "1"), ("U1", "2"), ("U1", "3"), ("U1", "4"), ("U1", "5")], [([("L1", "1")], 5.0)]),
+    ("+5V", [("L1", "2")], [([("J2", "1")], 3.0), ([("R26", "1")], 1.5)]),
+    ("+5V_LED_SW", [("R26", "2")], [([("F3", "1")], 1.5)]),
+    ("+5V_LED", [("F3", "2")], [([("J5", "1")], 0.375), ([("J6", "1")], 0.375), ([("J7", "1")], 0.375),
+                                ([("J8", "1")], 0.375)]),
+    ("VIN_BKP", [("F2", "2")], [([("U2", "2"), ("U2", "3")], 0.7)]),
+    ("SW2", [("U2", "8")], [([("L2", "1")], 2.0)]),
+    ("+5V_CUBE", [("L2", "2")], [([("J3", "1"), ("J3", "2")], 2.0)]),
+)
 BOARD_PARTS = [part for part in PARTS if part.footprint]
 
 

@@ -44,12 +44,14 @@ NET_CLASSES = {
     "Ground": {"track_width": 0.25, "clearance": 0.1, "via_diameter": 0.5, "via_drill": 0.3},
     # Switch nodes: LM76005 4-5 A peak, LMR36520 2 A. Hand-drawn 2 mm copper (power_copper.py); 1 mm is the floor.
     "Switch": {"track_width": 1.0, "clearance": 0.2, "via_diameter": 0.8, "via_drill": 0.4},
+    # SW1 at 5 A peak: IPC-2221 asks ~1.8 mm of 1 oz outer copper for a 20 C rise.
+    "SwitchHigh": {"track_width": 2.0, "clearance": 0.2, "via_diameter": 0.8, "via_drill": 0.4},
     # LED rail: up to the 1.5 A PTC.
     "LED": {"track_width": 0.8, "clearance": 0.15, "via_diameter": 0.8, "via_drill": 0.4},
 }
 NET_CLASS_OF = {
     "VBAT_IN": "Battery", "VBAT": "Battery", "VIN_PI": "Battery",
-    "+5V": "Rail5V", "+5V_LED_SW": "LED", "+5V_LED": "LED", "SW1": "Switch", "SW2": "Switch",
+    "+5V": "Rail5V", "+5V_LED_SW": "LED", "+5V_LED": "LED", "SW1": "SwitchHigh", "SW2": "Switch",
     "VIN_BKP": "Power", "+5V_CUBE": "Rail5V", "+5V_MCU": "Power", "+3V3": "Supply", "+1V1": "Supply", "VBUS": "Supply",
     "STATUS_VDD": "Supply",
     "GND": "Ground",

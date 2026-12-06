@@ -20,6 +20,19 @@ if [[ "${errors}" != "0" || "${unconnected}" != "0" ]] && [[ "${force}" != "--fo
   exit 1
 fi
 
+# Power integrity (net-class audit, current-capacity paths, In1 continuity): any failure stops the build.
+if ! flatpak run --filesystem="${here}" --command=python3 org.kicad.KiCad "${here}/power_checks.py" \
+    | grep -v -i debug | tee "${here}/build/power_checks.txt"; then
+  echo "power_checks.py failed: see build/power_checks.txt" >&2
+  exit 1
+fi
+for plane in In1.Cu F.Cu B.Cu; do
+  "${kicad_cli[@]}" pcb export pdf --mode-single --layers "${plane},Edge.Cuts" --scale 0 --black-and-white \
+    -o "${here}/build/plane_${plane%.Cu}.pdf" "${board}" >/dev/null
+  pdftoppm -r 200 -png -singlefile "${here}/build/plane_${plane%.Cu}.pdf" "${here}/build/plane_${plane%.Cu}"
+done
+echo "plane renders: build/plane_In1.png, build/plane_F.png, build/plane_B.png"
+
 "${kicad_cli[@]}" pcb export gerbers --layers F.Cu,In1.Cu,In2.Cu,B.Cu,F.Paste,B.Paste,F.SilkS,B.SilkS,F.Mask,B.Mask,Edge.Cuts \
   --subtract-soldermask -o "${fab}/gerbers/" "${board}"
 "${kicad_cli[@]}" pcb export drill --format excellon --excellon-separate-th -o "${fab}/gerbers/" "${board}"
