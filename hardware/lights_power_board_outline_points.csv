@@ -1,0 +1,12 @@
+# Connector mating faces and stack holes, kit coordinates (mm), from layout.py
+ref, x, y, faces
+J3, 0.00, -24.20, (0, -1) (bottom)
+J5, 19.15, 6.50, (1, 0) (top)
+J8, 19.15, -6.50, (1, 0) (top)
+J6, -19.15, 6.50, (-1, 0) (top)
+J7, -19.15, -6.50, (-1, 0) (top)
+J9 USB-C, 0.40, -20.50, (0, -1) (top, at the rear tab notch)
+hole, -15.25, -15.25, M3 3.2 mm
+hole, -15.25, 15.25, M3 3.2 mm
+hole, 15.25, -15.25, M3 3.2 mm
+hole, 15.25, 15.25, M3 3.2 mm
