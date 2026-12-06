@@ -1,0 +1,9 @@
+{
+  "name": "lights-firmware-emulator",
+  "private": true,
+  "type": "module",
+  "description": "Runs the RP2040 firmware binary in rp2040js and records the arm clock/data pins",
+  "dependencies": {
+    "rp2040js": "^1.4.3"
+  }
+}

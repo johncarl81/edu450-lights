@@ -1,0 +1,5 @@
+host/build/
+sim/__pycache__/
+sim/runs/
+.pio/
+.pio-core
