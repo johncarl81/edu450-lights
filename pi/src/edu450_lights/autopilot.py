@@ -6,7 +6,7 @@ import time
 
 from pymavlink import mavutil
 
-from edu450_lights.mavlink_state import MOTOR_ESTOP_OPTION, RC_CHANNEL_COUNT, VehicleConfig
+from edu450_lights.mavlink_state import ARM_ESTOP_OPTION, MOTOR_ESTOP_OPTION, RC_CHANNEL_COUNT, VehicleConfig
 
 PARAM_TIMEOUT_S = 3.0
 PARAM_RETRIES = 3
@@ -58,14 +58,17 @@ def read_param(conn, name: str, timeout: float = PARAM_TIMEOUT_S, retries: int =
 def read_config(conn, timeout: float = PARAM_TIMEOUT_S) -> VehicleConfig:
     """Find the emergency-stop channel and battery thresholds from the autopilot's parameters."""
     estop_channel = None
+    estop_active_low = False
     for channel in range(1, RC_CHANNEL_COUNT + 1):
         option = read_param(conn, f"RC{channel}_OPTION", timeout)
-        if option is not None and int(option.param_value) == MOTOR_ESTOP_OPTION:
+        if option is not None and int(option.param_value) in (MOTOR_ESTOP_OPTION, ARM_ESTOP_OPTION):
             estop_channel = channel
+            estop_active_low = int(option.param_value) == ARM_ESTOP_OPTION
     low = read_param(conn, "BATT_LOW_VOLT", timeout)
     arm = read_param(conn, "BATT_ARM_VOLT", timeout)
     return VehicleConfig(
         estop_channel=estop_channel,
+        estop_active_low=estop_active_low,
         battery_low_volts=low.param_value if low else None,
         battery_arm_volts=arm.param_value if arm else None,
     )

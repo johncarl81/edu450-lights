@@ -49,6 +49,7 @@ from edu450_lights.mavlink_state import (  # noqa: E402
     PREARM_BIT,
     VehicleConfig,
     VehicleState,
+    expire_stale,
     update_state,
 )
 from edu450_lights.protocol import with_checksum  # noqa: E402
@@ -182,6 +183,7 @@ class PiSide:
     def tick(self, messages: list, now: float) -> ArmStatus:
         for message in messages:
             update_state(self.state, CONFIG, message, now)
+        expire_stale(self.state, now)
         status = arm_status_for(self.state, CONFIG, now)
         self.link.update(scene_for(status, self.scheme), now)
         return status

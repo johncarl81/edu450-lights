@@ -8,6 +8,8 @@ from edu450_lights.mavlink_state import (
     COPTER_MODE_GUIDED,
     COPTER_MODE_LAND,
     COPTER_MODE_LOITER,
+    COPTER_MODE_BRAKE,
+    COPTER_MODE_GUIDED_NOGPS,
     COPTER_MODE_RTL,
     VehicleConfig,
     VehicleState,
@@ -208,12 +210,23 @@ class ArmStatusTest(unittest.TestCase):
         self.assertEqual(self.status(healthy(ekf_ok=None)), ArmStatus.READY)
 
 
+    def testNonBatteryFailsafeStaysRedWhileBatteryLow(self):
+        state = healthy(armed=True, failsafe=True, battery_volts=14.0, battery_latest_volts=14.0, other_failure=True)
+
+        self.assertEqual(arm_status_for(state, CONFIG, NOW), ArmStatus.FAILSAFE)
+
+    def testAutopilotHoldAndAvoidModesCountAsAutonomous(self):
+        for mode in (COPTER_MODE_BRAKE, COPTER_MODE_GUIDED_NOGPS):
+            self.assertEqual(arm_status_for(healthy(armed=True, mode=mode), CONFIG, NOW), ArmStatus.AUTONOMOUS)
+
+
 class SceneTest(unittest.TestCase):
 
     def testEverySceneFitsOneBoardLine(self):
         for scheme in NavScheme:
             for status in ArmStatus:
-                self.assertLessEqual(len(scene_for(status, scheme).line(100)), LINE_MAX_CHARS, (scheme, status))
+                line = with_checksum(scene_for(status, scheme).line(100))
+                self.assertLessEqual(len(line), LINE_MAX_CHARS, (scheme, status))
 
     def testFreeflyFrontGreenRearRed(self):
         commands = scene_for(ArmStatus.READY, NavScheme.FREEFLY).commands

@@ -21,7 +21,7 @@ the request every 10 s, so it survives an autopilot reboot.
 
 | Parameter | Used for |
 |---|---|
-| `RCn_OPTION = 31` (Motor Emergency Stop) | the channel whose switch turns the arms steady red |
+| `RCn_OPTION = 31` (Motor Emergency Stop) or `165` (Arm/Emergency Stop) | the channel whose switch turns the arms steady red: 31 when high; 165 when low while armed (low is also its normal disarmed position) |
 | `BATT_LOW_VOLT` | battery-low warning while armed |
 | `BATT_ARM_VOLT` | battery-low warning while disarmed (the autopilot refuses to arm below it) |
 

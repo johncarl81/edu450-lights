@@ -53,7 +53,7 @@ for example `--mavlink tcp:127.0.0.1:5760` or `--mavlink udpin:0.0.0.0:14550`. `
 What it does:
 
 - Until the autopilot's first heartbeat, and whenever heartbeats stop for 3 s, the arms breathe magenta.
-- At start it reads the autopilot's emergency-stop channel (`RCn_OPTION = 31`) and battery thresholds
+- At start it reads the autopilot's emergency-stop channel (`RCn_OPTION` 31 or 165) and battery thresholds
   (`BATT_LOW_VOLT`, `BATT_ARM_VOLT`), and asks for the telemetry it needs every 10 s (ArduPilot 4.7 streams nothing
   unasked).
 - It sends the current scene on every change and every 2 s. The full status table is in

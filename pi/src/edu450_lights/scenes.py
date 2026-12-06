@@ -87,8 +87,10 @@ def arm_status_for(state: VehicleState, config: VehicleConfig, now: float) -> Ar
     if state.estop:
         return ArmStatus.EMERGENCY_STOP
     # The autopilot reports its battery failsafe as a failsafe too; at the low level that is shown as the
-    # battery warning, which says why. Any other failsafe, or the critical level, is the red failsafe.
-    if battery_critical(state) or (state.failsafe and not low):
+    # battery warning, which says why. Any other failsafe, or the critical level, is the red failsafe: an unhealthy
+    # RC receiver, attitude estimate or fence in SYS_STATUS means the failsafe has another cause, even with a low
+    # battery.
+    if battery_critical(state) or (state.failsafe and (not low or state.other_failure)):
         return ArmStatus.FAILSAFE
     if low:
         return ArmStatus.BATTERY_LOW

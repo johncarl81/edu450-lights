@@ -7,7 +7,10 @@ from edu450_lights.mavlink_state import (
     COPTER_MODE_RTL,
     VehicleConfig,
     VehicleState,
+    EKF_NAVIGATION_FLAGS,
+    STALE_AFTER_S,
     battery_low,
+    expire_stale,
     navigation_ok,
     update_state,
 )
@@ -175,6 +178,94 @@ class EmergencyStopAndVoltageTest(unittest.TestCase):
 
     def testNoThresholdsConfiguredNeverWarns(self):
         self.assertFalse(battery_low(linked_state(battery_volts=10.0), VehicleConfig()))
+
+
+class StaleTelemetryTest(unittest.TestCase):
+
+    def fresh_state(self) -> VehicleState:
+        state = linked_state()
+        update_state(state, CONFIG, message("GPS_RAW_INT", fix_type=3), NOW)
+        update_state(state, CONFIG, ekf_status(EKF_NAVIGATION_FLAGS), NOW)
+        update_state(state, CONFIG, sys_status(16000), NOW)
+        update_state(state, CONFIG, battery_status(mavutil.mavlink.MAV_BATTERY_CHARGE_STATE_OK), NOW)
+        return state
+
+    def testFreshTelemetryIsKept(self):
+        state = self.fresh_state()
+
+        expire_stale(state, NOW + STALE_AFTER_S)
+
+        self.assertTrue(navigation_ok(state))
+        self.assertEqual(state.battery_volts, 16.0)
+
+    def testStoppedStreamsBecomeUnknownOrBad(self):
+        state = self.fresh_state()
+
+        expire_stale(state, NOW + STALE_AFTER_S + 0.1)
+
+        self.assertFalse(state.gps_fix)
+        self.assertFalse(state.ekf_ok)
+        self.assertFalse(state.prearm_ok)
+        self.assertIsNone(state.battery_volts)
+        self.assertIsNone(state.battery_charge_state)
+
+    def testNeverReportedFieldsStayUnknown(self):
+        state = linked_state()
+
+        expire_stale(state, NOW + 100)
+
+        self.assertIsNone(state.ekf_ok)
+        self.assertIsNone(state.prearm_ok)
+
+
+class FailureCauseTest(unittest.TestCase):
+
+    def testUnhealthyRcReceiverIsANonBatteryFailure(self):
+        rc = mavutil.mavlink.MAV_SYS_STATUS_SENSOR_RC_RECEIVER
+        state = linked_state()
+
+        update_state(state, CONFIG, message("SYS_STATUS", onboard_control_sensors_present=rc,
+                                            onboard_control_sensors_enabled=rc, onboard_control_sensors_health=0,
+                                            voltage_battery=14000), NOW)
+
+        self.assertTrue(state.other_failure)
+
+    def testUnhealthyBatteryAloneIsNot(self):
+        battery = mavutil.mavlink.MAV_SYS_STATUS_SENSOR_BATTERY
+        state = linked_state()
+
+        update_state(state, CONFIG, message("SYS_STATUS", onboard_control_sensors_present=battery,
+                                            onboard_control_sensors_enabled=battery,
+                                            onboard_control_sensors_health=0, voltage_battery=14000), NOW)
+
+        self.assertFalse(state.other_failure)
+
+
+class ArmEmergencyStopOptionTest(unittest.TestCase):
+    """RC option 165, Arm/Emergency Stop: LOW stops the motors, but LOW is also its disarmed position."""
+
+    CONFIG_165 = VehicleConfig(estop_channel=5, estop_active_low=True, battery_low_volts=14.4)
+
+    def testLowWhileArmedIsEmergencyStop(self):
+        state = linked_state(armed=True)
+
+        update_state(state, self.CONFIG_165, rc_channels(1000), NOW)
+
+        self.assertTrue(state.estop)
+
+    def testLowWhileDisarmedIsNot(self):
+        state = linked_state()
+
+        update_state(state, self.CONFIG_165, rc_channels(1000), NOW)
+
+        self.assertFalse(state.estop)
+
+    def testHighIsNot(self):
+        state = linked_state(armed=True)
+
+        update_state(state, self.CONFIG_165, rc_channels(2000), NOW)
+
+        self.assertFalse(state.estop)
 
 
 if __name__ == "__main__":

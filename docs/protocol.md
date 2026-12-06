@@ -93,15 +93,19 @@ board that rebooted; the board needs no other keep-alive.
 | Status (`edu450-lights scene …`) | When | Arms |
 |---|---|---|
 | `link-lost` | no autopilot heartbeat for 3 s (or none yet) | all breathe magenta, 2 s |
-| `emergency-stop` | the RC switch set to Motor Emergency Stop is high | all steady red |
-| `failsafe` | autopilot `MAV_STATE_CRITICAL`/`EMERGENCY` not explained by a low battery, or battery critical | all blink red 100/100 ms |
+| `emergency-stop` | the RC switch set to Motor Emergency Stop (option 31) is high, or Arm/Emergency Stop (165) is low while armed | all steady red |
+| `failsafe` | autopilot `MAV_STATE_CRITICAL`/`EMERGENCY` not explained by a low battery (or with an unhealthy RC receiver, attitude estimate or fence in `SYS_STATUS`), or battery critical | all blink red 100/100 ms |
 | `battery-low` | smoothed voltage under `BATT_LOW_VOLT` (`BATT_ARM_VOLT` when disarmed), or the autopilot's battery failsafe at its low level | outer: amber 500/500 |
 | `navigation-bad` | armed without a 3D fix, or the EKF can't navigate | outer: yellow 100/400 |
 | `returning` | RTL, SMART_RTL, AUTO_RTL, LAND | outer: white 250/250 |
-| `autonomous` | AUTO, GUIDED, CIRCLE, FOLLOW, ZIGZAG | outer: cyan strobe 40/960, so a pilot can tell who is flying |
+| `autonomous` | AUTO, GUIDED, GUIDED_NOGPS, CIRCLE, FOLLOW, ZIGZAG, and BRAKE and AVOID_ADSB (entered by the autopilot) | outer: cyan strobe 40/960, so a pilot can tell who is flying |
 | `armed` | any other mode | outer: white strobe 40/1960 |
 | `ready` | disarmed, pre-arm checks pass, 3D fix, EKF good | steady orientation colours |
 | `not-ready` | disarmed otherwise | orientation colours breathe, 3 s |
+
+Telemetry that stops arriving is not trusted: a GPS fix, EKF state, pre-arm result, voltage or charge state not
+refreshed for 1.5 s (three request intervals) counts as unknown or bad. **GPS is required:** an aircraft that
+navigates without GPS (optical flow, motion capture) shows `not-ready` on the ground and `navigation-bad` armed.
 
 ## From a shell
 

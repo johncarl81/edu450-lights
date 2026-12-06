@@ -25,7 +25,7 @@ from edu450_lights.autopilot import STREAM_REFRESH_S, read_config, request_strea
 from edu450_lights.board_lock import BOARD_LOCK_PATH, board_update_in_progress
 from edu450_lights.flash import BoardPort, FlashError, load_image, update_board
 from edu450_lights.link import ArmLightLink
-from edu450_lights.mavlink_state import STATE_MESSAGES, VehicleState, update_state
+from edu450_lights.mavlink_state import STATE_MESSAGES, VehicleState, expire_stale, update_state
 from edu450_lights.protocol import BAUD, DEFAULT_PORT
 from edu450_lights.scenes import DEFAULT_BRIGHTNESS_PERCENT, ArmStatus, NavScheme, arm_status_for, scene_for
 
@@ -113,6 +113,7 @@ def run(args: argparse.Namespace) -> int:
             if msg is not None and msg.get_srcSystem() == conn.target_system \
                     and msg.get_srcComponent() == conn.target_component:
                 update_state(state, config, msg, now)
+            expire_stale(state, now)
             status = arm_status_for(state, config, now)
             if status != shown:
                 log(status.value)
