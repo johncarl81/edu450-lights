@@ -1,5 +1,9 @@
 # Ordering the lights + power board from PCBWay (turnkey assembly)
 
+> **DO NOT ORDER.** The board is being re-routed. The files in `fab/` and `fab_pcbway/` are stale: they don't
+> match the committed `.kicad_pcb` (a fresh DRC shows unconnected pads) and the CPL places D4/D5 reversed. They
+> will be regenerated from the final routed board.
+
 **Not ordered yet.** This is the alternative to JLC (ORDER.md). PCBWay assembles from a single board, where JLC's
 PCBA minimum is 5. The files are generated next to JLC's by `./make_fab.sh`, and JLC's files in `fab/` are
 unchanged.

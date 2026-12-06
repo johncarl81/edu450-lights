@@ -356,6 +356,7 @@ uv run --no-project --python 3.11 --with "bpy==4.2.*" python render_stack.py <d0
   - Fab, single board: `fab/gerbers.zip`, `fab/jlc_bom.csv`, `fab/jlc_cpl.csv` (105 placements).
   - Fab, panel: `PANEL=1 ./make_fab.sh` (KiKit) writes `fab_panel/`. Not generated yet: D-11's session may not run
     KiKit on the board.
+  - **DO NOT ORDER: the board is being re-routed and `fab/` is stale** (see the banner in ORDER.md).
   - **Ordering: see ORDER.md** for JLC, or ORDER_PCBWAY.md for PCBWay turnkey from 1 board (JLC: Standard PCBA, both sides, epoxy-filled vias, ENIG, JLC placement corrections, parts to re-check in the preview).
   - Renders: `docs/renders/lights_board_{pcb_top,pcb_bottom,stack_three_quarter,stack_side,top_no_esc,
     underside}.png`.

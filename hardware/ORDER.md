@@ -1,5 +1,9 @@
 # Ordering the lights + power board from JLCPCB
 
+> **DO NOT ORDER.** The board is being re-routed. The files in `fab/` and `fab_pcbway/` are stale: they don't
+> match the committed `.kicad_pcb` (a fresh DRC shows unconnected pads) and the CPL places D4/D5 reversed. They
+> will be regenerated from the final routed board.
+
 Alternative: PCBWay turnkey from a single board, see `ORDER_PCBWAY.md`.
 
 **Not ordered yet.** Before ordering:

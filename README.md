@@ -10,6 +10,9 @@ strobe, and arming, mode, failsafe, battery and GPS/EKF status.
 > PCBWay, but no board has been fabricated or tested. Its power stages are being re-laid out now. The firmware and
 > the companion-computer software are complete and pass their tests against a simulator and an RP2040 emulator, not
 > yet against real hardware. Treat everything here as a work in progress.
+>
+> **Do not order boards yet:** the fabrication files in `hardware/fab/` and `hardware/fab_pcbway/` are stale
+> until the re-routed board is committed.
 
 ## Pictures
 
