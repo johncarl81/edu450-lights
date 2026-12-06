@@ -53,9 +53,13 @@ for example `--mavlink tcp:127.0.0.1:5760` or `--mavlink udpin:0.0.0.0:14550`. `
 What it does:
 
 - Until the autopilot's first heartbeat, and whenever heartbeats stop for 3 s, the arms breathe magenta.
+- **Which autopilot.** It follows the first flight controller it hears (component 1, not a ground station or
+  companion computer). If a second autopilot is on the same link within 2 s, as on a multi-vehicle radio network, it
+  refuses to start: pass `--sysid` with your aircraft's `MAV_SYSID`. Later strays are ignored with a warning.
+- Once the autopilot answers, the arms show "not ready" while its parameters load (a second or two).
 - At start it reads the autopilot's emergency-stop channel (`RCn_OPTION` 31 or 165) and battery thresholds
   (`BATT_LOW_VOLT`, `BATT_ARM_VOLT`), and asks for the telemetry it needs every 10 s (ArduPilot 4.7 streams nothing
-  unasked).
+  unasked), and again as soon as heartbeats return after a gap (an autopilot reboot forgets the requests).
 - It sends the current scene on every change and every 2 s. The full status table is in
   [protocol.md](protocol.md#what-edu450-lights-run-sends).
 - When it stops, the board keeps showing the last scene: a vehicle that is still flying keeps its lights.

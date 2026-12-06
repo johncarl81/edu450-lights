@@ -1,7 +1,9 @@
 import unittest
 from types import SimpleNamespace
 
-from edu450_lights.autopilot import read_config
+from pymavlink import mavutil
+
+from edu450_lights.autopilot import autopilots_seen, is_autopilot, read_config, wait_for_autopilot
 from edu450_lights.cli import STATUSES, build_parser, send_lines
 from edu450_lights.protocol import with_checksum
 from edu450_lights.scenes import ArmStatus
@@ -32,24 +34,40 @@ class FakeMav:
         self.conn = conn
 
     def param_request_read_send(self, system, component, name: bytes, index: int) -> None:
-        self.conn.requested.append(name.decode())
+        name = name.decode()
+        self.conn.requested.append(name)
+        if name in self.conn.params:
+            self.conn.queue.append(SimpleNamespace(param_id=name, param_value=self.conn.params[name]))
 
 
 class FakeAutopilot:
-    """Answers PARAM_REQUEST_READ for the parameters it has; stays silent for the rest."""
+    """Answers PARAM_REQUEST_READ for the parameters it has, and replays the heartbeats it is given."""
 
-    def __init__(self, params: dict[str, float]):
-        self.params = params
+    def __init__(self, params: dict[str, float] | None = None, heartbeats: list | None = None):
+        self.params = params or {}
         self.requested: list[str] = []
+        self.queue: list = list(heartbeats or [])
         self.target_system = 1
         self.target_component = 1
         self.mav = FakeMav(self)
 
     def recv_match(self, type, blocking, timeout):
-        name = self.requested[-1]
-        if name in self.params:
-            return SimpleNamespace(param_id=name, param_value=self.params[name])
+        wanted = [type] if isinstance(type, str) else type
+        while self.queue:
+            msg = self.queue.pop(0)
+            if msg_type(msg) in wanted:
+                return msg
         return None
+
+
+def msg_type(msg) -> str:
+    return "HEARTBEAT" if hasattr(msg, "autopilot") else "PARAM_VALUE"
+
+
+def heartbeat(sysid: int, compid: int = 1, autopilot: int = mavutil.mavlink.MAV_AUTOPILOT_ARDUPILOTMEGA,
+              vehicle_type: int = mavutil.mavlink.MAV_TYPE_QUADROTOR):
+    return SimpleNamespace(autopilot=autopilot, type=vehicle_type, get_srcSystem=lambda: sysid,
+                           get_srcComponent=lambda: compid, get_type=lambda: "HEARTBEAT")
 
 
 class StatusNamesTest(unittest.TestCase):
@@ -113,6 +131,55 @@ class ReadConfigTest(unittest.TestCase):
         config = read_config(FakeAutopilot({}), timeout=0.01)
 
         self.assertEqual((config.estop_channel, config.battery_low_volts, config.battery_arm_volts), (None, None, None))
+
+    def testArmEmergencyStopOptionIsActiveLow(self):
+        params = {"RC9_OPTION": 165.0}
+
+        config = read_config(FakeAutopilot(params), timeout=0.01)
+
+        self.assertEqual((config.estop_channel, config.estop_active_low), (9, True))
+
+    def testParametersAreRequestedTogether(self):
+        conn = FakeAutopilot({})
+
+        read_config(conn, timeout=0.01)
+
+        self.assertEqual(len(set(conn.requested[:18])), 18)
+
+
+class AutopilotSelectionTest(unittest.TestCase):
+
+    def testGroundStationsCompanionsAndOtherComponentsAreNotTheAutopilot(self):
+        self.assertFalse(is_autopilot(heartbeat(255, vehicle_type=mavutil.mavlink.MAV_TYPE_GCS)))
+        self.assertFalse(is_autopilot(heartbeat(1, autopilot=mavutil.mavlink.MAV_AUTOPILOT_INVALID)))
+        self.assertFalse(is_autopilot(heartbeat(1, compid=154)))
+        self.assertTrue(is_autopilot(heartbeat(1)))
+
+    def testTargetsTheFirstAutopilot(self):
+        conn = FakeAutopilot(heartbeats=[heartbeat(255, vehicle_type=mavutil.mavlink.MAV_TYPE_GCS), heartbeat(3)])
+
+        wait_for_autopilot(conn, 0.5)
+
+        self.assertEqual((conn.target_system, conn.target_component), (3, 1))
+
+    def testSysidPicksOneVehicleOfSeveral(self):
+        conn = FakeAutopilot(heartbeats=[heartbeat(2), heartbeat(7), heartbeat(2)])
+
+        wait_for_autopilot(conn, 0.5, sysid=7)
+
+        self.assertEqual(conn.target_system, 7)
+
+    def testNoMatchingAutopilotTimesOut(self):
+        self.assertIsNone(wait_for_autopilot(FakeAutopilot(heartbeats=[heartbeat(2)]), 0.2, sysid=7))
+
+    def testSeesEveryAutopilotOnTheLink(self):
+        conn = FakeAutopilot(heartbeats=[heartbeat(1), heartbeat(2), heartbeat(255, vehicle_type=6), heartbeat(1)])
+
+        self.assertEqual(autopilots_seen(conn, 0.2), {1, 2})
+
+    def testSysidOption(self):
+        self.assertEqual(build_parser().parse_args(["run", "--sysid", "4"]).sysid, 4)
+        self.assertIsNone(build_parser().parse_args(["run"]).sysid)
 
 
 if __name__ == "__main__":

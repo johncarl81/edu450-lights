@@ -21,11 +21,19 @@ from typing import Callable
 import serial
 from pymavlink import mavutil
 
-from edu450_lights.autopilot import STREAM_REFRESH_S, read_config, request_streams, wait_for_autopilot
+from edu450_lights.autopilot import (
+    DISCOVERY_S,
+    STREAM_REFRESH_S,
+    autopilots_seen,
+    is_autopilot,
+    read_config,
+    request_streams,
+    wait_for_autopilot,
+)
 from edu450_lights.board_lock import BOARD_LOCK_PATH, board_update_in_progress
 from edu450_lights.flash import BoardPort, FlashError, load_image, update_board
 from edu450_lights.link import ArmLightLink
-from edu450_lights.mavlink_state import STATE_MESSAGES, VehicleState, expire_stale, update_state
+from edu450_lights.mavlink_state import STATE_MESSAGES, VehicleState, expire_stale, link_lost, update_state
 from edu450_lights.protocol import BAUD, DEFAULT_PORT
 from edu450_lights.scenes import DEFAULT_BRIGHTNESS_PERCENT, ArmStatus, NavScheme, arm_status_for, scene_for
 
@@ -93,15 +101,26 @@ def run(args: argparse.Namespace) -> int:
 
     try:
         show(ArmStatus.LINK_LOST)
-        while wait_for_autopilot(conn, HEARTBEAT_WAIT_S) is None:
-            log("waiting for an autopilot heartbeat...")
+        while wait_for_autopilot(conn, HEARTBEAT_WAIT_S, args.sysid) is None:
+            log("waiting for an autopilot heartbeat..." if args.sysid is None
+                else f"waiting for a heartbeat from autopilot sysid {args.sysid}...")
             show(ArmStatus.LINK_LOST)
         log(f"autopilot sysid={conn.target_system} compid={conn.target_component}")
+        # Something is there: not ready until its state arrives, rather than "link lost" while the parameters load.
+        show(ArmStatus.NOT_READY)
+        if args.sysid is None:
+            others = autopilots_seen(conn, DISCOVERY_S) - {conn.target_system}
+            if others:
+                log(f"ERROR: several autopilots on this link (sysid {conn.target_system}, "
+                    f"{', '.join(str(sysid) for sysid in sorted(others))}); choose one with --sysid")
+                show(ArmStatus.LINK_LOST)
+                return 2
         config = read_config(conn)
         log(f"e-stop channel={config.estop_channel} battery low={config.battery_low_volts or 0:.2f} V "
             f"arm={config.battery_arm_volts or 0:.2f} V")
         state = VehicleState(last_heartbeat=time.monotonic())
         shown = None
+        warned_sysids: set[int] = set()
         next_stream_request = 0.0
         while True:
             now = time.monotonic()
@@ -112,7 +131,17 @@ def run(args: argparse.Namespace) -> int:
             now = time.monotonic()
             if msg is not None and msg.get_srcSystem() == conn.target_system \
                     and msg.get_srcComponent() == conn.target_component:
+                was_lost = link_lost(state, now)
                 update_state(state, config, msg, now)
+                if was_lost and not link_lost(state, now):
+                    # The autopilot is back, perhaps rebooted, which forgets message-interval requests.
+                    request_streams(conn)
+                    next_stream_request = now + STREAM_REFRESH_S
+            elif msg is not None and msg.get_type() == "HEARTBEAT" and args.sysid is None and is_autopilot(msg) \
+                    and msg.get_srcSystem() not in warned_sysids:
+                warned_sysids.add(msg.get_srcSystem())
+                log(f"WARNING: another autopilot (sysid {msg.get_srcSystem()}) is on this link; ignoring it. "
+                    f"Pass --sysid {conn.target_system} to make the choice explicit")
             expire_stale(state, now)
             status = arm_status_for(state, config, now)
             if status != shown:
@@ -180,6 +209,9 @@ def build_parser() -> argparse.ArgumentParser:
     run_command = commands.add_parser("run", help="Arm lights follow the autopilot's state over MAVLink")
     run_command.add_argument("--mavlink", default=DEFAULT_MAVLINK,
                              help=f"Serial device or pymavlink connection string (default: {DEFAULT_MAVLINK})")
+    run_command.add_argument("--sysid", type=int, metavar="ID",
+                             help="Follow only the autopilot with this MAVLink system ID (default: the first one "
+                                  "heard; refuses to start if several are on the link)")
     run_command.add_argument("--baud", type=int, default=DEFAULT_MAVLINK_BAUD,
                              help=f"Baud rate of a serial MAVLink port (default: {DEFAULT_MAVLINK_BAUD})")
     board_options(run_command)

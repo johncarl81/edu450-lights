@@ -10,6 +10,8 @@ from edu450_lights.mavlink_state import ARM_ESTOP_OPTION, MOTOR_ESTOP_OPTION, RC
 
 PARAM_TIMEOUT_S = 3.0
 PARAM_RETRIES = 3
+# After the first autopilot heartbeat, listen this long for others before trusting the link to one vehicle.
+DISCOVERY_S = 2.0
 STREAM_INTERVAL_US = 500000
 # The autopilot forgets message-interval requests when it reboots, and from ArduPilot 4.7 it streams nothing
 # by default, so the requests are repeated this often.
@@ -23,54 +25,76 @@ STREAM_MESSAGE_IDS = (
 )
 
 
-def wait_for_autopilot(conn, timeout: float):
-    """Wait for a heartbeat from the autopilot itself and target it.
+def is_autopilot(msg, sysid: int | None = None) -> bool:
+    """A heartbeat from a flight controller's main autopilot component, and from `sysid` if one is given.
 
-    An autopilot forwards heartbeats from its other links (a ground station on USB, sysid 255) out of its TELEM
-    ports, so the first heartbeat seen is not necessarily the autopilot's. pymavlink's wait_heartbeat() takes the
-    first one it sees, which can aim later requests at the ground station.
+    An autopilot forwards heartbeats from its other links out of its TELEM ports: a ground station (sysid 255),
+    companion computers, gimbals, and on a multi-vehicle network other aircraft's autopilots. Only component 1
+    (MAV_COMP_ID_AUTOPILOT1) with a real autopilot type counts.
     """
+    return msg.autopilot != mavutil.mavlink.MAV_AUTOPILOT_INVALID \
+        and msg.type != mavutil.mavlink.MAV_TYPE_GCS \
+        and msg.get_srcComponent() == mavutil.mavlink.MAV_COMP_ID_AUTOPILOT1 \
+        and (sysid is None or msg.get_srcSystem() == sysid)
+
+
+def wait_for_autopilot(conn, timeout: float, sysid: int | None = None):
+    """Wait for an autopilot heartbeat (see is_autopilot) and target that autopilot. None on timeout."""
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         msg = conn.recv_match(type="HEARTBEAT", blocking=True, timeout=0.5)
-        # MAV_AUTOPILOT_INVALID marks a GCS, companion computer, gimbal, etc.
-        if msg is not None and msg.autopilot != mavutil.mavlink.MAV_AUTOPILOT_INVALID:
+        if msg is not None and is_autopilot(msg, sysid):
             conn.target_system = msg.get_srcSystem()
             conn.target_component = msg.get_srcComponent()
             return msg
     return None
 
 
-def read_param(conn, name: str, timeout: float = PARAM_TIMEOUT_S, retries: int = PARAM_RETRIES):
-    """Request one parameter by name, re-sending the request if it goes unanswered. None if it never arrives."""
+def autopilots_seen(conn, duration: float) -> set[int]:
+    """The system IDs of every autopilot heard within `duration`: more than one means another vehicle is on the link."""
+    seen: set[int] = set()
+    deadline = time.monotonic() + duration
+    while time.monotonic() < deadline:
+        msg = conn.recv_match(type="HEARTBEAT", blocking=True, timeout=0.2)
+        if msg is not None and is_autopilot(msg):
+            seen.add(msg.get_srcSystem())
+    return seen
+
+
+def read_params(conn, names: list[str], timeout: float = PARAM_TIMEOUT_S, retries: int = PARAM_RETRIES) -> dict:
+    """Request several parameters at once and collect the replies, re-requesting the missing ones. Name -> value;
+    parameters that never arrive are left out."""
+    values: dict[str, float] = {}
+    wanted = {name.upper() for name in names}
     deadline = time.monotonic() + timeout
     per_try = timeout / retries
-    while time.monotonic() < deadline:
-        conn.mav.param_request_read_send(conn.target_system, conn.target_component, name.encode(), -1)
+    while wanted - values.keys() and time.monotonic() < deadline:
+        for name in sorted(wanted - values.keys()):
+            conn.mav.param_request_read_send(conn.target_system, conn.target_component, name.encode(), -1)
         try_end = min(deadline, time.monotonic() + per_try)
-        while time.monotonic() < try_end:
-            msg = conn.recv_match(type="PARAM_VALUE", blocking=True, timeout=0.5)
-            if msg is not None and msg.param_id.rstrip("\x00").upper() == name:
-                return msg
-    return None
+        while wanted - values.keys() and time.monotonic() < try_end:
+            msg = conn.recv_match(type="PARAM_VALUE", blocking=True, timeout=0.2)
+            if msg is not None and msg.param_id.rstrip("\x00").upper() in wanted:
+                values[msg.param_id.rstrip("\x00").upper()] = msg.param_value
+    return values
 
 
 def read_config(conn, timeout: float = PARAM_TIMEOUT_S) -> VehicleConfig:
     """Find the emergency-stop channel and battery thresholds from the autopilot's parameters."""
+    options = [f"RC{channel}_OPTION" for channel in range(1, RC_CHANNEL_COUNT + 1)]
+    values = read_params(conn, options + ["BATT_LOW_VOLT", "BATT_ARM_VOLT"], timeout)
     estop_channel = None
     estop_active_low = False
-    for channel in range(1, RC_CHANNEL_COUNT + 1):
-        option = read_param(conn, f"RC{channel}_OPTION", timeout)
-        if option is not None and int(option.param_value) in (MOTOR_ESTOP_OPTION, ARM_ESTOP_OPTION):
+    for channel, name in enumerate(options, start=1):
+        option = int(values.get(name, 0))
+        if option in (MOTOR_ESTOP_OPTION, ARM_ESTOP_OPTION):
             estop_channel = channel
-            estop_active_low = int(option.param_value) == ARM_ESTOP_OPTION
-    low = read_param(conn, "BATT_LOW_VOLT", timeout)
-    arm = read_param(conn, "BATT_ARM_VOLT", timeout)
+            estop_active_low = option == ARM_ESTOP_OPTION
     return VehicleConfig(
         estop_channel=estop_channel,
         estop_active_low=estop_active_low,
-        battery_low_volts=low.param_value if low else None,
-        battery_arm_volts=arm.param_value if arm else None,
+        battery_low_volts=values.get("BATT_LOW_VOLT"),
+        battery_arm_volts=values.get("BATT_ARM_VOLT"),
     )
 
 
