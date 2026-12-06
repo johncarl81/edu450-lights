@@ -120,3 +120,8 @@ uv run pytest -m slow            # scripted flight (~85 s) and the firmware bina
 
 **Do not order the files currently in `hardware/fab/`.** They are the previous layout, which failed the first
 independent review; the re-placed board is not routed yet ([VALIDATION.md](VALIDATION.md#independent-reviews)).
+
+## Updating from the design repository
+
+Until the design moves here for good, it is edited in a larger private repository and brought over with
+`tools/extract_from_drone_test.sh`, one commit per update; see [`tools/README.md`](../tools/README.md).
