@@ -34,10 +34,10 @@ USB-C, BOOTSEL, POWER2 and the ESC labelled; the arm-light leads run from each a
 
 *In the frame, under a 30.5 mm 4-in-1 ESC: everything you plug in is reachable from the rear.*
 
-![Top-down view of the frame with the ESC lifted out: the board between the four arm roots, each arm's LED
-lead plugged into the port facing it](docs/renders/board_top_down_no_esc.png)
+![Top-down view of a stock EDU-450 frame with the ESC lifted out: the board between the four arm roots, each arm's
+LED lead coming out of its arm tube into the port facing it](docs/renders/board_top_down_no_esc.png)
 
-*Top down, ESC lifted out: each arm's LED lead plugs into the port facing it.*
+*Top down, ESC lifted out: each arm's LED lead comes out of its arm tube and plugs into the port facing it.*
 
 ![Animation of the EDU-450 from above, its four arms' lights through a simulated flight: disarmed, armed with a
 strobe, autonomous, failsafe, battery low, landing](docs/renders/lights_sim_edu450.gif)
