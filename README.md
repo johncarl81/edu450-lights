@@ -20,9 +20,10 @@ strobe, and arming, mode, failsafe, battery and GPS/EKF status.
      keep the file names, so the new renders drop in without touching this README. -->
 
 ![The lights + power board, top side, three-quarter view: RP2040 in the middle, four 7-pin arm ports on the side
-edges, the companion-computer UART and USB-C on the rear extension](docs/renders/board_top.png)
+edges, the battery pads and USB-C on the rear extension, the companion-computer UART at the front](docs/renders/board_top.png)
 
-*Top side: RP2040, the four arm-light ports (JST-GH 7-pin) on the side edges, UART and USB-C on the rear extension.*
+*Top side: RP2040, the four arm-light ports (JST-GH 7-pin) on the side edges, battery pads and USB-C on the rear
+extension, Pi UART and Pi 5 V at the front.*
 
 ![The board's underside: the two buck regulators with their inductors, and the POWER2 connector under the rear
 extension](docs/renders/board_bottom.png)

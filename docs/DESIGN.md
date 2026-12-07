@@ -133,7 +133,7 @@ update until it is committed.
 | J1 | 2 SMD pads, 3.4 mm pitch, 18 AWG | 1 battery +, 2 GND |
 | J2 | as J1 | 1 +5 V to the Pi, 2 GND |
 | J3 | Molex CLIK-Mate 502494-0670, right angle, underside | 1–2 +5V_CUBE, 3 NC, 4 battery sense, 5–6 GND (Cube POWER order) |
-| J4 | JST-GH BM03B-GHS-TBT, vertical | 1 into the board (companion TX), 2 out of the board (companion RX), 3 GND |
+| J4 | JST-GH 3-pin, right angle, at the front edge | 1 into the board (companion TX), 2 out of the board (companion RX), 3 GND |
 | J5–J8 | JST-GH SM07B-GHS-TB, right angle | 1 +5 V, 2 CLK, 3 DATA, 4 CLK_OUT NC, 5 DATA_OUT NC, 6 NC, 7 GND |
 | J9 | GCT USB4110-GF-A | USB 2.0 full speed, flashing |
 
@@ -142,9 +142,9 @@ update until it is committed.
 - **Stack-up:** 4 layers, 1.6 mm. F.Cu signals + GND pour, **In1.Cu solid GND plane**, In2.Cu signals + GND pour,
   B.Cu signals + GND pour. In1 is exported to the router as a power plane, so no track is ever routed on it.
 - **Placement by region** ([`layout.py`](../hardware/layout.py)): RP2040 and its support on top in the centre; the
-  buffers on the side strips; arm ports at the side edges facing their arms; J2 at the front edge and J1 at the rear-left corner, beside the turned ESC's battery
-  input; USB-C, BOOTSEL
-  and J4 on the rear extension, J3 under it; both regulators on the underside over the mount's window and the plate's
+  buffers on the side strips; arm ports at the side edges facing their arms; J2 and J4 (right-angle, mouth
+  forward) at the front edge; J1 on the rear extension's rear edge beside the turned ESC's battery input, with USB-C
+  and BOOTSEL, and J3 under it; both regulators on the underside over the mount's window and the plate's
   hole, where the 4–4.5 mm inductors fit.
 - **TI layout rules for the regulators** (SNVSBK5A §10, SNVSBF0C §10), drawn by hand and locked
   ([`power_copper.py`](../hardware/power_copper.py)): a 2 mm SW1 track from U1's SW pins over C23's pad into L1; a 1.6
