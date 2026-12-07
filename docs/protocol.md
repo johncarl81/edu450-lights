@@ -43,7 +43,8 @@ binary), then for 500 ms only parses lines, so an update can start before anythi
 
 ## Targets and colours
 
-- `ALL`, an arm (`FR`, `FL`, `BL`, `BR`), or one LED: `FR0`, `FR1`, … counted from the arm root outward (up to
+- `ALL`, an arm (`FR`, `FL`, `BL`, `BR`: the aircraft's arms, front right and so on; the firmware maps them to the
+  ports J5–J8 for the board's 180° fit), or one LED: `FR0`, `FR1`, … counted from the arm root outward (up to
   `FR15`).
 - Colours are `RRGGBB` hex.
 - A new command on a target replaces whatever pattern its LEDs had.

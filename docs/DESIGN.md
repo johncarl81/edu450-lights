@@ -109,8 +109,9 @@ Follows Raspberry Pi's *Hardware design with RP2040* minimal design. Differences
 | Reset/boot | BOOTSEL button (TS-1088) via 1 kΩ to QSPI_SS; RUN 10 kΩ pull-up; SWD and RUN on test pads | Recovery without the UART |
 | Status LED | WS2812C-2020 on GP16, supplied through a Schottky (~4.3 V) | 3.3 V data must clear 0.7 × VDD |
 
-**Pin map.** GP26–29 arm data FR, FL, BL, BR (consecutive, so one PIO `out pins, 4` drives all four); GP15 the
-shared clock (PIO side-set); GP0/GP1 UART0 to J4; GP14 backup power-good; GP16 status LED; GP4/8/9 spare on test pads.
+**Pin map.** GP26–29 arm data for J5–J8 (design names FR, FL, BL, BR; fitted, they serve BL, BR, FR, FL),
+consecutive so one PIO `out pins, 4` drives all four; GP15 the shared clock (PIO side-set); GP0/GP1 UART0 to J4;
+GP14 backup power-good; GP16 status LED; GP4/8/9 spare on test pads.
 
 **Flash layout.** The first 12 kB (0x3000) hold the second-stage bootloader and Arduino-Pico's OTA stage; the UART
 updater never rewrites them. The application follows. The last 512 kB are a LittleFS area that stages a firmware
@@ -119,7 +120,9 @@ update until it is committed.
 ## Level shifting and arm ports
 
 - **74AHCT125** (TI, TSSOP-14): TTL input thresholds, so 3.3 V logic in gives clean 5 V out. Outputs always enabled.
-  U3 drives FL and BL, U4 FR and BR; gates 1–2 face the rear and drive the rear arm.
+  U3 drives the FL and BL ports, U4 the FR and BR ports; gates 1–2 face the extension end. These are design names,
+  with the extension at the rear. **The board is fitted turned 180°** (extension forward), so each port serves the
+  diagonally opposite arm: J5 BL, J6 BR, J7 FR, J8 FL; the firmware maps ports to arms.
 - One clock, buffered once per arm, plus one data line per arm: arms need not be daisy-chained.
 - 33 Ω series resistors at every buffer output for the ~250 mm leads beside the phase wires. DNP 0603 pads
   (C10–C17) for 47–100 pF filter caps if a lead needs them.
@@ -142,8 +145,9 @@ update until it is committed.
 - **Stack-up:** 4 layers, 1.6 mm. F.Cu signals + GND pour, **In1.Cu solid GND plane**, In2.Cu signals + GND pour,
   B.Cu signals + GND pour. In1 is exported to the router as a power plane, so no track is ever routed on it.
 - **Placement by region** ([`layout.py`](../hardware/layout.py)): RP2040 and its support on top in the centre; the
-  buffers on the side strips; arm ports at the side edges facing their arms; J1/J2 at the front edge; USB-C, BOOTSEL
-  and J4 on the rear extension, J3 under it; both regulators on the underside over the mount's window and the plate's
+  buffers on the side strips; arm ports at the side edges facing their arms; J1/J2 at the edge opposite the
+  extension; USB-C, BOOTSEL and J4 on the extension, J3 under it (fitted, the extension faces forward and J1/J2 the
+  rear); both regulators on the underside over the mount's window and the plate's
   hole, where the 4–4.5 mm inductors fit.
 - **TI layout rules for the regulators** (SNVSBK5A §10, SNVSBF0C §10), drawn by hand and locked
   ([`power_copper.py`](../hardware/power_copper.py)): a 2 mm SW1 track from U1's SW pins over C23's pad into L1; a 1.6
