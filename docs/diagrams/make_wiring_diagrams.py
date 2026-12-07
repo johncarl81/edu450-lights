@@ -24,10 +24,12 @@ BOARD_FILL = "#e8f3e8"
 BOX_FILL = "#f4f4f4"
 NOTE = "#666666"
 
-# Board geometry in diagram units, as seen from above with the aircraft's front at the top. The board is fitted
-# turned 180°: its extension (J3, J4, J9) faces forward and the J1/J2 pads face the rear, so its arm ports serve the
-# arms diagonally opposite their design names: J5 → BL, J6 → BR, J7 → FR, J8 → FL.
+# Board geometry in diagram units, as seen from above with the aircraft's front at the top. The board's extension
+# (J3, J4, J9) is at the rear. J1 (battery in) is at the rear-left corner, beside the ESC's battery input; J2 (Pi
+# 5 V) is at the front edge. J1_X is a placeholder (about x = -17 mm on the board) until the relayout fixes it.
 BOARD = (6.0, 3.6, 4.0, 3.0)
+J1_X = 6.45
+J2_X = 7.2
 
 
 def box(axis, x, y, width, height, title, lines=(), fill=BOX_FILL, dashed=False):
@@ -69,23 +71,21 @@ def fuse(axis, x, y):
 def draw_board(axis):
     x, y, width, height = BOARD
     axis.add_patch(Rectangle((x, y), width, height, facecolor=BOARD_FILL, edgecolor="#2d6a2d", linewidth=1.6))
-    axis.add_patch(Rectangle((x + 1.1, y + height), 1.8, 0.6, facecolor=BOARD_FILL, edgecolor="#2d6a2d",
-                             linewidth=1.6))
+    axis.add_patch(Rectangle((x + 1.1, y - 0.6), 1.8, 0.6, facecolor=BOARD_FILL, edgecolor="#2d6a2d", linewidth=1.6))
     axis.text(x + width / 2, y + height / 2 + 0.25, "Lights + power board", ha="center", fontsize=10.5,
               fontweight="bold")
-    axis.text(x + width / 2, y + height / 2 - 0.15, "top view, extension forward", ha="center", fontsize=8,
-              color=NOTE)
-    axis.text(x + width / 2, y + height + 1.25, "FRONT", ha="center", fontsize=8, color=NOTE)
-    axis.text(x + width / 2, y - 1.55, "REAR", ha="center", fontsize=8, color=NOTE)
-    port(axis, 7.4, y + height + 0.6, "J3*", "top")
-    port(axis, 8.0, y + height + 0.6, "J9", "top")
-    port(axis, 8.6, y + height + 0.6, "J4", "top")
-    port(axis, 6.8, y, "J1", "bottom")
-    port(axis, 9.2, y, "J2", "bottom")
-    port(axis, x, 5.8, "J8 FL", "left")
-    port(axis, x, 4.4, "J5 BL", "left")
-    port(axis, x + width, 5.8, "J7 FR", "right")
-    port(axis, x + width, 4.4, "J6 BR", "right")
+    axis.text(x + width / 2, y + height / 2 - 0.15, "top view, front edge up", ha="center", fontsize=8, color=NOTE)
+    axis.text(x + width / 2, y + height + 0.55, "FRONT", ha="center", fontsize=8, color=NOTE)
+    axis.text(x + width / 2, y - 1.05, "REAR", ha="center", fontsize=8, color=NOTE)
+    port(axis, J2_X, y + height, "J2", "top")
+    port(axis, J1_X, y, "J1", "bottom")
+    port(axis, 7.4, y - 0.6, "J4", "bottom")
+    port(axis, 8.0, y - 0.6, "J9", "bottom")
+    port(axis, 8.6, y - 0.6, "J3*", "bottom")
+    port(axis, x, 5.8, "J6 FL", "left")
+    port(axis, x, 4.4, "J7 BL", "left")
+    port(axis, x + width, 5.8, "J5 FR", "right")
+    port(axis, x + width, 4.4, "J8 BR", "right")
 
 
 def draw_arms(axis):
@@ -95,21 +95,21 @@ def draw_arms(axis):
         box(axis, arm_x - 0.95, arm_y - 0.3, 1.9, 0.6, label)
         start = arm_x + 0.95 if arm_x < x else arm_x - 0.95
         wire(axis, [(start, arm_y), (edge_x, arm_y)], LED)
-    axis.text(4.7, 7.05, "JST-GH 7-pin, 1:1\n1 +5V  2 CLK  3 DATA\n4-6 NC  7 GND", ha="center", va="top",
+    axis.text(4.7, 5.1, "JST-GH 7-pin, 1:1\n1 +5V  2 CLK  3 DATA\n4-6 NC  7 GND", ha="center", va="center",
               fontsize=7.5, color=LED)
 
 
 def draw_pi(axis):
-    box(axis, 12.2, 0.4, 3.4, 2.2, "Raspberry Pi", ("40-pin header", "UART3: dtoverlay=uart3"))
-    wire(axis, [(9.2, 3.6), (9.2, 1.8), (12.2, 1.8)], POWER, "J2-1 +5V → pins 2 + 4", 1)
-    wire(axis, [(9.0, 3.6), (9.0, 1.45), (12.2, 1.45)], GROUND, "J2-2 GND → pins 6 + 9", 1, "below")
-    wire(axis, [(8.6, 7.2), (8.6, 7.6), (13.9, 7.6), (13.9, 2.6)], SIGNAL,
-         "J4: 1 ← GPIO4 TX (pin 7)   2 → GPIO5 RX (pin 29)   3 GND (pin 30)", 1)
+    box(axis, 0.3, 7.0, 3.4, 2.4, "Raspberry Pi", ("40-pin header", "UART3: dtoverlay=uart3"))
+    wire(axis, [(J2_X, 6.6), (J2_X, 7.6), (3.7, 7.6)], POWER, "J2-1 +5V → pins 2 + 4", 1)
+    wire(axis, [(J2_X - 0.2, 6.6), (J2_X - 0.2, 7.3), (3.7, 7.3)], GROUND, "J2-2 GND → pins 6 + 9", 1, "below")
+    wire(axis, [(7.4, 3.0), (7.4, 0.15), (0.12, 0.15), (0.12, 8.2), (0.3, 8.2)], SIGNAL,
+         "J4: 1 ← GPIO4 TX (pin 7)   2 → GPIO5 RX (pin 29)   3 GND (pin 30)", 0)
 
 
 def draw_cube(axis, extra_lines=()):
-    box(axis, 0.3, 7.4, 3.4, 1.9, "Flight controller", ("POWER2 (backup in)",) + tuple(extra_lines))
-    wire(axis, [(7.4, 7.2), (7.4, 8.3), (3.7, 8.3)], BACKUP, "J3 → POWER2, stock 6-pin lead", 1, "below",
+    box(axis, 12.2, 0.4, 3.4, 1.9, "Flight controller", ("POWER2 (backup in)",) + tuple(extra_lines))
+    wire(axis, [(8.6, 3.0), (8.6, 1.3), (12.2, 1.3)], BACKUP, "J3 → POWER2, stock 6-pin lead", 1, "below",
          dashed=True)
 
 
@@ -118,9 +118,9 @@ def draw_battery(axis, battery_line, source_title, source_lines):
     box(axis, 0.3, 0.4, 3.4, 1.1, "Battery", (battery_line,))
     box(axis, 0.3, 2.0, 3.4, 1.3, source_title, source_lines)
     wire(axis, [(2.0, 1.5), (2.0, 2.0)], POWER, width=3)
-    wire(axis, [(3.7, 2.75), (5.3, 2.75), (6.8, 2.75), (6.8, 3.6)], POWER, "J1-1 BAT+", 1)
-    wire(axis, [(3.7, 2.4), (7.0, 2.4), (7.0, 3.6)], GROUND, "J1-2 GND", 0, "below")
-    fuse(axis, 4.5, 2.75)
+    wire(axis, [(3.7, 2.75), (5.25, 2.75), (J1_X - 0.1, 2.75), (J1_X - 0.1, 3.6)], POWER, "J1-1 BAT+", 1)
+    wire(axis, [(3.7, 2.4), (J1_X + 0.1, 2.4), (J1_X + 0.1, 3.6)], GROUND, "J1-2 GND", 0, "below")
+    fuse(axis, 4.65, 2.75)
 
 
 def finish(axis, figure, title, notes, name):
@@ -163,13 +163,13 @@ def four_in_one_stack() -> None:
     draw_cube(axis, ("POWER1 from the power module",))
     draw_battery(axis, "6S LiPo, XT90", "Power module (PM02)",
                  ("→ 4-in-1 ESC, → POWER1", "J1 taps its battery side"))
-    axis.text(8.0, 9.3, "4-in-1 ESC above the board, also turned: M3 × 8 standoffs + 2 mm grommets", ha="center",
+    axis.text(8.0, 9.3, "4-in-1 ESC above the board, turned 180°: M3 × 8 standoffs + 2 mm grommets", ha="center",
               fontsize=8, color=NOTE)
-    box(axis, 4.4, 0.45, 3.5, 1.05, "4-in-1 ESC battery input", ("at the rear, beside J1",))
-    wire(axis, [(3.7, 2.15), (4.0, 2.15), (4.0, 0.95), (4.4, 0.95)], POWER, width=3)
+    box(axis, 4.2, 0.45, 2.9, 1.05, "ESC battery input", ("ESC turned: at the rear",))
+    wire(axis, [(3.7, 2.15), (3.95, 2.15), (3.95, 0.95), (4.2, 0.95)], POWER, width=3)
     finish(axis, figure, "6S rebuild: the board under a 30.5 mm 4-in-1 ESC stack",
-           "* J3 is on the underside.  J3, J4 and J9 face forward; J1, J2 and the ESC's battery leads are at the rear.  "
-           "Turning the ESC swaps its motor outputs diagonally: remap the motor order and test with props off.",
+           "* J3 is on the underside.  J1, J3, J4, J9 and the ESC's battery leads are at the rear; J2 at the front.  "
+           "The turned ESC swaps its motors diagonally: remap them.",
            "wiring_4in1_stack")
 
 

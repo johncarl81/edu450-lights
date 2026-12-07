@@ -20,21 +20,19 @@ strobe, and arming, mode, failsafe, battery and GPS/EKF status.
      keep the file names, so the new renders drop in without touching this README. -->
 
 ![The lights + power board, top side, three-quarter view: RP2040 in the middle, four 7-pin arm ports on the side
-edges, the companion-computer UART and USB-C on the extension](docs/renders/board_top.png)
+edges, the companion-computer UART and USB-C on the rear extension](docs/renders/board_top.png)
 
-*Top side: RP2040, the four arm-light ports (JST-GH 7-pin) on the side edges, UART and USB-C on the extension, which
-faces forward when fitted.*
+*Top side: RP2040, the four arm-light ports (JST-GH 7-pin) on the side edges, UART and USB-C on the rear extension.*
 
-![The board's underside: the two buck regulators with their inductors, and the POWER2 connector under the
+![The board's underside: the two buck regulators with their inductors, and the POWER2 connector under the rear
 extension](docs/renders/board_bottom.png)
 
 *Underside: the 5 V / 5 A and 5 V / 2 A buck regulators, and the POWER2 backup-power connector.*
 
-![The board fitted under a 4-in-1 ESC in the EDU-450 frame, with the Pi UART,
+![The board fitted under a 4-in-1 ESC in the EDU-450 frame, seen from the rear quarter, with the Pi UART,
 USB-C, BOOTSEL, POWER2 and the ESC labelled; the arm-light leads run from each arm tube straight into the board](docs/renders/board_in_frame.png)
 
-*In the frame, under a 30.5 mm 4-in-1 ESC, turned so its extension faces forward: everything you plug in is
-reachable from the front.*
+*In the frame, under a 30.5 mm 4-in-1 ESC: everything you plug in is reachable from the rear.*
 
 ![Top-down view of a stock EDU-450 frame with the ESC lifted out: the board between the four arm roots, each arm's
 LED lead coming out of its arm tube into the port facing it](docs/renders/board_top_down_no_esc.png)
