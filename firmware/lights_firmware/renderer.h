@@ -5,7 +5,10 @@
 // into the host simulator (../host/). The protocol is in hardware/README.md,
 // "Pi -> board protocol"; the one extension, K's background colour, is in ../README.md.
 //
-// Arm index = data bit in the PIO output nibble = GPIO offset from GP26: 0 FR, 1 FL, 2 BL, 3 BR.
+// Arm index = data bit in the PIO output nibble = GPIO offset from GP26. The board mounts rotated 180° in the
+// frame (USB-C and J3/J4 forward), so its ports reach the diagonally opposite arms:
+//   0 = GP26 = J5 = BL,  1 = GP27 = J6 = BR,  2 = GP28 = J7 = FR,  3 = GP29 = J8 = FL.
+// Protocol targets (FR, FL, BL, BR) always mean the physical arms.
 
 #ifndef RENDERER_H
 #define RENDERER_H
@@ -16,10 +19,10 @@
 #define FIRMWARE_VERSION 2
 
 #define ARM_COUNT 4
-#define ARM_FR 0
-#define ARM_FL 1
-#define ARM_BL 2
-#define ARM_BR 3
+#define ARM_BL 0
+#define ARM_BR 1
+#define ARM_FR 2
+#define ARM_FL 3
 
 #define MAX_LEDS_PER_ARM 16
 #define DEFAULT_LEDS_PER_ARM 2

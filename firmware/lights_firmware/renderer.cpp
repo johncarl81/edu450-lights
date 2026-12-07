@@ -9,9 +9,10 @@
 
 static const Color OFF = {0, 0, 0};
 
-// R on ALL rotates FR -> BR -> BL -> FL, so a chase seen from above goes clockwise.
-static const uint8_t CHASE_ROTATION_POSITION[ARM_COUNT] = {0, 3, 2, 1};
-static const char *ARM_NAMES[ARM_COUNT] = {"FR", "FL", "BL", "BR"};
+// R on ALL rotates FR -> BR -> BL -> FL, so a chase seen from above goes clockwise. Both tables are in arm index
+// order (renderer.h): BL, BR, FR, FL.
+static const uint8_t CHASE_ROTATION_POSITION[ARM_COUNT] = {2, 1, 0, 3};
+static const char *ARM_NAMES[ARM_COUNT] = {"BL", "BR", "FR", "FL"};
 
 struct Target {
   int arm;  // -1 = every arm

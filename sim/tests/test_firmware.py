@@ -44,7 +44,7 @@ class FrameFormatTest(RendererTestCase):
     def testLedFrameIsStartBitThenBlueRedGreen(self):
         self.send("L 100;C FR 123456")
 
-        bits = arm_bits(self.board.encode_frame(0), arm_index=0)
+        bits = arm_bits(self.board.encode_frame(0), arm_index=ARMS.index("FR"))
 
         first_led = int("".join(map(str, bits[:25])), 2)
         self.assertEqual(first_led, 1 << 24 | 0x56 << 16 | 0x12 << 8 | 0x34)
@@ -83,6 +83,27 @@ class FrameFormatTest(RendererTestCase):
         # N 0 drops FL's two LEDs: the first frame sends them dark, later frames leave the port idle.
         self.assertEqual(colors["FL"], [OFF, OFF])
         self.assertEqual(self.board.colors(1)["FL"], [])
+
+
+class ArmMappingTest(RendererTestCase):
+    """The board mounts rotated 180° in the frame (USB-C and J3/J4 forward), so each port drives the diagonally
+    opposite arm. The protocol's arm names are physical; this pins which GPIO (and port) carries each."""
+
+    PHYSICAL_ARM_ON_GPIO = {26: "BL", 27: "BR", 28: "FR", 29: "FL"}   # J5, J6, J7, J8
+    COLOUR_OF_ARM = {"FR": 0x11, "FL": 0x22, "BL": 0x33, "BR": 0x44}
+
+    def testEachPhysicalArmIsOnItsGpio(self):
+        self.send("L 100;" + ";".join(f"C {arm} {value:02X}0000" for arm, value in self.COLOUR_OF_ARM.items()))
+        words = self.board.encode_frame(0)
+
+        for gpio, arm in self.PHYSICAL_ARM_ON_GPIO.items():
+            bits = arm_bits(words, arm_index=gpio - 26)
+            first_led = int("".join(map(str, bits[:25])), 2)
+            red = first_led >> 8 & 0xFF
+            self.assertEqual(red, self.COLOUR_OF_ARM[arm], f"GP{gpio} should carry {arm}")
+
+    def testDecoderNamesMatchTheGpioOrder(self):
+        self.assertEqual(ARMS, tuple(self.PHYSICAL_ARM_ON_GPIO[gpio] for gpio in sorted(self.PHYSICAL_ARM_ON_GPIO)))
 
 
 class DarkFrameTest(RendererTestCase):

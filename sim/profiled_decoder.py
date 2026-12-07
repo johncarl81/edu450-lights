@@ -14,7 +14,9 @@ RCOutput.cpp uses (_set_profiled_rgb_data, _set_profiled_blank_frame).
 
 from __future__ import annotations
 
-ARMS = ("FR", "FL", "BL", "BR")
+# Arm names in data-bit order: bit n is GP26+n. The board mounts rotated 180° in the frame, so GP26 (J5) drives
+# the back-left arm (firmware/lights_firmware/renderer.h).
+ARMS = ("BL", "BR", "FR", "FL")
 BITS_PER_LED = 25
 COLOR_BITS = 24
 NIBBLES_PER_WORD = 8
