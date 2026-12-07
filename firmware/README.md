@@ -211,15 +211,16 @@ the firmware.
 uv run pytest -m "not slow"                  # all tests but the scripted flight and the emulator
 uv run pytest sim/tests/test_scenario.py
 uv run python sim/scenario.py        # writes sim/runs/flight/
-uv run --with pillow python sim/render_lights.py sim/runs/flight
 uv run python sim/export_timeline.py sim/runs/flight
-# -> docs/renders/lights_sim_timeline.csv (+ .json): every LED's decoded colour at 30 fps, for
-#    rendering the run on the EDU-450 model; columns and sampling in the script's docstring
-# -> docs/renders/lights_sim_flight.mp4, .gif, _strip.png
+# -> docs/renders/lights_sim_timeline.csv (+ .json): every LED's decoded colour at 30 fps
+uv run --with pillow python sim/render_edu450.py
+# -> docs/renders/lights_sim_edu450.gif and lights_sim_edu450_strip.png: the run drawn on the EDU-450's real top
+#    view (sim/edu450_topview.json, made from the kit CAD by sim/make_edu450_topview.py)
 ```
 
-The renders draw only decoded colours. Each video frame shows the brightest colour each LED had in that frame's
-40 ms, so strobe flashes are never skipped between frames.
+The renders draw only decoded colours. Each GIF frame shows the brightest colour each LED had during the stretch of
+flight it covers, so strobe flashes are never skipped between frames. `sim/render_lights.py` draws the same run as a
+plain four-arm diagram (MP4, GIF and strip), for runs without the EDU-450 model.
 
 4. **The real binary in an emulator** (`emu/run_firmware.mjs`, `sim/tests/test_emulator.py`, about 45 s,
    marked `slow`).
@@ -255,8 +256,8 @@ cd .. && uv run pytest sim/tests/test_emulator.py                     # from the
   - **Noise:** all 5 noise lines got `ERR`: 7, 6, 9, 9, 7 (binary, run-on, then two lines with no checksum: a cut-off scene and a bogus command, then a binary prefix).
   - **Power cycle:** 5 dark frames and a blue status breath followed, then the scene was back within 1 ms of the Pi
     reopening the port.
-- **Renders:** `docs/renders/lights_sim_flight.mp4` (81 s), `lights_sim_flight.gif` (2× speed) and
-  `lights_sim_flight_strip.png` (one panel per step: dot = resting colour, ring = flash colour).
+- **Renders:** `docs/renders/lights_sim_edu450.gif` (the flight on the EDU-450's top view, 2× speed) and
+  `lights_sim_edu450_strip.png` (one panel per step: dot = resting colour, ring = flash colour).
 - **A bug the simulation found and fixed.** When the Cube's battery failsafe fired, the Pi showed the red failsafe
   for 2.5 s. Its 5 s-smoothed voltage still read above `BATT_LOW_VOLT`. A Cube failsafe with the latest voltage
   under the threshold now counts as battery low.

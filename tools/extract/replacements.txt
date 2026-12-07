@@ -10,3 +10,4 @@ hardware/lights_power_board==>hardware
 ~/dev/drone_test/==>../drone_test/
 Path.home() / "dev" / "swarmling" / "renders"==>Path(__file__).resolve().parents[1] / "docs" / "renders"
 ~/Downloads/drone-renders/==>docs/renders/
+~/dev/swarmling/drone_test/==>../drone_test/
