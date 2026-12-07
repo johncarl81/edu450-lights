@@ -13,7 +13,7 @@ computer with a 3.3 V UART works the same way; only the setup below is Pi-specif
    dtoverlay=uart3
    ```
 
-   UART3 is GPIO4 (TX, header pin 7) and GPIO5 (RX, pin 29), and appears as `/dev/ttyAMA3`. Wire it to J4
+   UART3 is GPIO4 (TX, header pin 7) and GPIO5 (RX, pin 29), and appears as `/dev/ttyAMA3`. Wire it to the J4 pads
    ([installation](installation.md)).
 2. **Serial-port access.** Your user must be in the `dialout` group: `sudo usermod -aG dialout $USER`, then log in
    again.

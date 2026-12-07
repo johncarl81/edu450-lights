@@ -30,7 +30,8 @@ The battery failsafe levels themselves come from the autopilot (`BATTERY_STATUS`
 ## POWER2 backup power (J3)
 
 The board's backup rail feeds the flight controller only if POWER1 drops out; nothing needs setting for that. To have
-the autopilot also report the battery voltage the board measures on POWER2 (J3 pin 4, through a 120 kΩ / 10 kΩ
+the autopilot also report the battery voltage the board measures on POWER2 (J3 pin 4, through the
+[adapter lead](installation.md#power2-adapter-lead) to the Cube's POWER2 pin 4, through a 120 kΩ / 10 kΩ
 divider):
 
 | Parameter | Value | Note |

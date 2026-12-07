@@ -11,7 +11,7 @@ import matplotlib
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
-from matplotlib.patches import FancyBboxPatch, Rectangle  # noqa: E402
+from matplotlib.patches import Circle, FancyBboxPatch, Rectangle  # noqa: E402
 
 OUTPUT_DIR = Path(__file__).resolve().parents[1] / "images"
 
@@ -24,17 +24,19 @@ BOARD_FILL = "#e8f3e8"
 BOX_FILL = "#f4f4f4"
 NOTE = "#666666"
 
-# Board geometry in diagram units, as seen from above with the aircraft's front at the top. Board millimetres map as
-# x -> 8 + x * 4 / 44.4. The rear extension (x +-12.6) carries J1 (battery in) on its rear edge, J9 (USB-C) and, on the
-# underside, J3; the front edge carries J2 (Pi 5 V, left) and J4 (Pi UART, right-angle, front-right).
+# Board geometry in diagram units, as seen from above with the aircraft's front at the top. Board millimetres (kit
+# frame, +Y forward, board 44.4 x 41, no extension) map as x -> 8 + x * 4 / 44.4 and y -> 5.1 + y * 3 / 41.
+# Rear edge: J3 (POWER2, GH6, mouth rearward) with J9 (USB-C) under it, and the J1 battery pads at the right.
+# Front edge: the J4 UART pads in the centre, SW1 (BOOTSEL) at the left, the J2 Pi 5 V pads at the right.
 BOARD = (6.0, 3.6, 4.0, 3.0)
 MM = 4 / 44.4
-EXTENSION_X = 8 - 12.6 * MM
-EXTENSION_WIDTH = 25.2 * MM
-J1_PLUS_X = 8 - 11.0 * MM
-J1_GND_X = 8 - 7.6 * MM
-J2_X = 8 - 8.5 * MM
-J4_X = 8 + 8.2 * MM
+J3_X = 8 - 1.2 * MM
+J1_GND_X = 8 + 7.45 * MM
+J1_PLUS_X = 8 + 10.55 * MM
+J2_GND_X = J1_GND_X
+J2_PLUS_X = J1_PLUS_X
+J4_X = 8.0
+SW1_X = 8 - 8.5 * MM
 
 
 def box(axis, x, y, width, height, title, lines=(), fill=BOX_FILL, dashed=False):
@@ -76,18 +78,17 @@ def fuse(axis, x, y):
 def draw_board(axis):
     x, y, width, height = BOARD
     axis.add_patch(Rectangle((x, y), width, height, facecolor=BOARD_FILL, edgecolor="#2d6a2d", linewidth=1.6))
-    axis.add_patch(Rectangle((EXTENSION_X, y - 0.6), EXTENSION_WIDTH, 0.6, facecolor=BOARD_FILL, edgecolor="#2d6a2d",
-                             linewidth=1.6))
     axis.text(x + width / 2, y + height / 2 + 0.25, "Lights + power board", ha="center", fontsize=10.5,
               fontweight="bold")
     axis.text(x + width / 2, y + height / 2 - 0.15, "top view, front edge up", ha="center", fontsize=8, color=NOTE)
-    axis.text(x + width / 2, y + height + 0.55, "FRONT", ha="center", fontsize=8, color=NOTE)
-    axis.text(x + width / 2 + 0.25, y - 1.15, "REAR", ha="center", fontsize=8, color=NOTE)
-    port(axis, J2_X, y + height, "J2", "top")
+    axis.text(6.75, y + height + 0.3, "FRONT", ha="center", fontsize=8, color=NOTE)
+    axis.text(6.75, y - 0.45, "REAR", ha="center", fontsize=8, color=NOTE)
     port(axis, J4_X, y + height, "J4", "top")
-    port(axis, (J1_PLUS_X + J1_GND_X) / 2, y - 0.6, "J1", "bottom")
-    port(axis, 8.25, y - 0.6, "J9", "bottom")
-    port(axis, 8.75, y - 0.6, "J3*", "bottom")
+    port(axis, (J2_GND_X + J2_PLUS_X) / 2, y + height, "J2", "top")
+    axis.add_patch(Circle((SW1_X, y + height - 0.2), 0.1, facecolor="white", edgecolor="#333333", zorder=3))
+    axis.text(SW1_X, y + height - 0.38, "SW1", ha="center", va="top", fontsize=7, zorder=4)
+    port(axis, J3_X, y, "J3 / J9*", "bottom")
+    port(axis, (J1_GND_X + J1_PLUS_X) / 2, y, "J1", "bottom")
     port(axis, x, 5.8, "J6 FL", "left")
     port(axis, x, 4.4, "J7 BL", "left")
     port(axis, x + width, 5.8, "J5 FR", "right")
@@ -106,45 +107,48 @@ def draw_arms(axis):
 
 
 def draw_pi(axis):
-    box(axis, 0.3, 7.0, 3.4, 2.4, "Raspberry Pi", ("40-pin header", "UART3: dtoverlay=uart3"))
-    wire(axis, [(J2_X, 6.6), (J2_X, 7.6), (3.7, 7.6)], POWER, "J2-1 +5V → pins 2 + 4", 1)
-    wire(axis, [(J2_X - 0.2, 6.6), (J2_X - 0.2, 7.3), (3.7, 7.3)], GROUND, "J2-2 GND → pins 6 + 9", 1, "below")
-    wire(axis, [(J4_X, 6.6), (J4_X, 8.4), (3.7, 8.4)], SIGNAL,
-         "J4: 1 ← GPIO4 TX (pin 7)  2 → GPIO5 RX (pin 29)  3 GND (pin 30)", 1)
+    box(axis, 12.2, 7.0, 3.4, 2.4, "Raspberry Pi", ("40-pin header", "UART3: dtoverlay=uart3"))
+    wire(axis, [(J2_PLUS_X, 6.6), (J2_PLUS_X, 7.3), (12.2, 7.3)], POWER, "J2 5V+ → pins 2 + 4", 1, "below")
+    wire(axis, [(J2_GND_X, 6.6), (J2_GND_X, 7.6), (12.2, 7.6)], GROUND, "J2 GND → pins 6 + 9", 1)
+    wire(axis, [(J4_X, 6.6), (J4_X, 8.3), (12.2, 8.3)], SIGNAL,
+         "J4 pads TX / RX / G → Pi pins 7 / 29 / 30", 1, width=1.4)
 
 
 def draw_cube(axis, extra_lines=()):
-    box(axis, 12.2, 0.4, 3.4, 1.9, "Flight controller", ("POWER2 (backup in)",) + tuple(extra_lines))
-    wire(axis, [(8.75, 3.0), (8.75, 1.3), (12.2, 1.3)], BACKUP, "J3 → POWER2, stock 6-pin lead", 1, "below",
-         dashed=True)
+    box(axis, 0.3, 0.4, 3.4, 1.9, "Flight controller", ("POWER2 (backup in)",) + tuple(extra_lines))
+    wire(axis, [(J3_X, 3.6), (J3_X, 1.3), (3.7, 1.3)], BACKUP, "J3 GH6 → CLIK-Mate adapter lead → POWER2", 1,
+         "below", dashed=True)
 
 
 def draw_battery(axis, battery_line, source_title, source_lines):
-    """Battery and its distribution at the rear left; J1 taps the battery side through the inline fuse."""
-    box(axis, 0.3, 0.4, 3.4, 1.1, "Battery", (battery_line,))
-    box(axis, 0.3, 2.0, 3.4, 1.3, source_title, source_lines)
-    wire(axis, [(2.0, 1.5), (2.0, 2.0)], POWER, width=3)
-    wire(axis, [(3.7, 2.75), (5.25, 2.75), (J1_PLUS_X, 2.75), (J1_PLUS_X, 3.0)], POWER, "J1-1 BAT+", 1)
-    wire(axis, [(3.7, 2.4), (J1_GND_X, 2.4), (J1_GND_X, 3.0)], GROUND, "J1-2 GND", 0, "below")
-    fuse(axis, 4.65, 2.75)
+    """Battery and its distribution at the rear right; J1 taps the battery side through the inline fuse."""
+    box(axis, 12.2, 0.4, 3.4, 1.1, "Battery", (battery_line,))
+    box(axis, 12.2, 2.0, 3.4, 1.3, source_title, source_lines)
+    wire(axis, [(13.9, 1.5), (13.9, 2.0)], POWER, width=3)
+    wire(axis, [(12.2, 2.75), (10.7, 2.75), (J1_PLUS_X, 2.75), (J1_PLUS_X, 3.6)], POWER, "J1 6S+", 1)
+    wire(axis, [(12.2, 2.4), (J1_GND_X, 2.4), (J1_GND_X, 3.6)], GROUND, "J1 GND", 0, "below")
+    fuse(axis, 11.3, 2.75)
 
 
 def finish(axis, figure, title, notes, name):
     axis.set_xlim(0, 16)
-    axis.set_ylim(-0.6, 10.4)
+    axis.set_ylim(-0.9, 10.4)
     axis.set_aspect("equal")
     axis.axis("off")
     axis.text(0.3, 10.2, title, fontsize=13, fontweight="bold", va="top")
-    axis.text(0.3, -0.35, notes, fontsize=7.5, color=NOTE, va="bottom")
+    axis.text(0.3, -0.75, notes, fontsize=7.5, color=NOTE, va="bottom")
     legend = [("battery / +5 V", POWER), ("GND", GROUND), ("UART", SIGNAL), ("arm lights", LED),
               ("backup power", BACKUP)]
     for index, (label, color) in enumerate(legend):
-        axis.plot([12.2, 12.6], [9.9 - index * 0.28] * 2, color=color, linewidth=2.5)
-        axis.text(12.7, 9.9 - index * 0.28, label, fontsize=7.5, va="center")
+        axis.plot([0.4, 0.8], [9.4 - index * 0.28] * 2, color=color, linewidth=2.5)
+        axis.text(0.9, 9.4 - index * 0.28, label, fontsize=7.5, va="center")
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     figure.savefig(OUTPUT_DIR / f"{name}.svg", bbox_inches="tight")
     figure.savefig(OUTPUT_DIR / f"{name}.png", bbox_inches="tight", dpi=110)
     plt.close(figure)
+
+
+WARNING = "J1 and J2 have identical pads: check which is which (silk \u2212 6S + / \u2212 5V +) before soldering."
 
 
 def stock_edu450() -> None:
@@ -156,8 +160,7 @@ def stock_edu450() -> None:
     draw_battery(axis, "4S or 6S LiPo", "Hexsoon PDB-40A",
                  ("J1 taps its battery pads", "ESCs, POWER1 unchanged"))
     finish(axis, figure, "Stock EDU-450: keep the PDB, move the arm lights to the board",
-           "* J3 is on the underside.  J9 (USB-C) is for firmware only.  18 AWG for J1 and J2.  "
-           "Check J2 polarity before connecting the Pi; never power the Pi from its USB-C as well.",
+           "* J9 (USB-C, flashing) is on the underside, under J3.  18 AWG for J1 and J2, 26 AWG for J4.\n" + WARNING,
            "wiring_stock_edu450")
 
 
@@ -169,22 +172,22 @@ def four_in_one_stack() -> None:
     draw_cube(axis, ("POWER1 from the power module",))
     draw_battery(axis, "6S LiPo, XT90", "Power module (PM02)",
                  ("→ 4-in-1 ESC, → POWER1", "J1 taps its battery side"))
-    axis.text(8.0, 9.3, "4-in-1 ESC above the board, turned 180°: M3 × 8 standoffs + 2 mm grommets", ha="center",
+    box(axis, 8.6, 0.45, 2.9, 1.05, "ESC battery input", ("ESC turned: at the rear",))
+    wire(axis, [(12.2, 2.15), (11.85, 2.15), (11.85, 0.95), (11.5, 0.95)], POWER, width=3)
+    axis.text(8.0, 9.6, "4-in-1 ESC above the board, turned 180°: M3 × 8 standoffs + 2 mm grommets", ha="center",
               fontsize=8, color=NOTE)
-    box(axis, 4.2, 0.45, 2.9, 1.05, "ESC battery input", ("ESC turned: at the rear",))
-    wire(axis, [(3.7, 2.15), (3.95, 2.15), (3.95, 0.95), (4.2, 0.95)], POWER, width=3)
     finish(axis, figure, "6S rebuild: the board under a 30.5 mm 4-in-1 ESC stack",
-           "* J3 is on the underside, below J1.  J1, J3, J9 and the ESC's battery leads are at the rear; J2, J4 at the "
-           "front.  The turned ESC swaps its motors diagonally: remap them.",
+           "* J9 (USB-C) is under J3: notch the printed ESC frame.  The turned ESC swaps its motors diagonally: remap "
+           "them.\n" + WARNING,
            "wiring_4in1_stack")
 
 
 def telem_adapter() -> None:
     figure, axis = plt.subplots(figsize=(9, 4.2))
     box(axis, 0.3, 0.3, 3.0, 3.6, "Flight controller", ("TELEM port", "JST-GH 6-pin"))
-    box(axis, 6.0, 0.35, 2.6, 2.9, "Board J4", ("JST-GH 3-pin",), fill=BOARD_FILL)
-    rows = (("1 +5V", None, "not connected"), ("2 TX", "1 RX in", SIGNAL), ("3 RX", "2 TX out", SIGNAL),
-            ("4 CTS", None, "not connected"), ("5 RTS", None, "not connected"), ("6 GND", "3 GND", GROUND))
+    box(axis, 6.0, 0.35, 2.6, 2.9, "Board J4", ("3 solder pads",), fill=BOARD_FILL)
+    rows = (("1 +5V", None, "not connected"), ("2 TX", "TX pad (in)", SIGNAL), ("3 RX", "RX pad (out)", SIGNAL),
+            ("4 CTS", None, "not connected"), ("5 RTS", None, "not connected"), ("6 GND", "G pad", GROUND))
     for index, (left, right, what) in enumerate(rows):
         y = 2.45 - index * 0.36
         axis.text(3.1, y, left, ha="right", va="center", fontsize=8.5)
@@ -197,7 +200,7 @@ def telem_adapter() -> None:
     axis.set_ylim(-0.3, 4.4)
     axis.set_aspect("equal")
     axis.axis("off")
-    axis.text(0.3, 4.3, "Standalone mode (planned): TELEM → J4 adapter", fontsize=12, fontweight="bold", va="top")
+    axis.text(0.3, 4.3, "Standalone mode (planned): TELEM lead → J4 pads", fontsize=12, fontweight="bold", va="top")
     axis.text(0.3, -0.1, "ArduPilot: SERIALn_PROTOCOL 2, SERIALn_BAUD 115.  The board has its own 5 V; leave TELEM "
               "+5V unconnected.", fontsize=7.5, color=NOTE)
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)

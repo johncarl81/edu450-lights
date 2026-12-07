@@ -4,7 +4,7 @@
 the main 5 V rail, which needs the battery input (J1).
 
 **The arms are dark and the status LED breathes blue.** The firmware is running but hasn't received a valid command
-since it started. Check the UART wiring (J4 pin 1 is the Pi's TX, pin 2 its RX), that UART3 is enabled
+since it started. Check the UART wiring (J4's TX pad goes to the Pi's TX, GPIO4; RX to its RX, GPIO5), that UART3 is enabled
 (`ls /dev/ttyAMA3`), and that `edu450-lights run` is running (`journalctl -u edu450-lights`).
 
 **The status LED is off.** No firmware running: no power, the board is in BOOTSEL (USB drive) mode, or it has never
@@ -14,7 +14,7 @@ been flashed. See [firmware updates](flashing.md).
 autopilot's port, and `SERIALn_PROTOCOL 2` ([ArduPilot setup](ardupilot.md)).
 
 **The log says "no reply to the last 5 lines".** `edu450-lights run` is sending but hears nothing back: the board
-is unpowered, J4 pin 2 (board → Pi) is open, or `--port` is wrong. It logs again when the board answers.
+is unpowered, the wire from J4's RX pad (board → Pi) is open, or `--port` is wrong. It logs again when the board answers.
 
 **`edu450-lights send` prints `no reply`.** Nothing came back within 0.5 s: wiring, baud (the board is fixed at
 115200), the wrong `--port`, or the board unpowered.

@@ -117,8 +117,8 @@ After editing `lights.pio`, regenerate its header and commit both:
 
 No tools are needed: the RP2040's boot ROM mounts as a USB drive.
 
-1. Hold **BOOTSEL**, the TS-1088 at the rear edge beside the USB-C.
-2. Plug a USB-C cable into J9, then release the button. A drive called `RPI-RP2` appears.
+1. Hold **BOOTSEL**, the TS-1088 at the front edge, left.
+2. Plug a USB-C cable into J9 (under the rear edge), then release the button. A drive called `RPI-RP2` appears.
 3. Copy `firmware.uf2` onto it. The board reboots into the firmware, and the status LED starts its blue breath.
 
 If the board is already powered, hold BOOTSEL and short TP14 (RUN) to GND for a moment instead of replugging.

@@ -104,7 +104,7 @@ Follows Raspberry Pi's *Hardware design with RP2040* minimal design. Differences
 | Crystal | ABM8-272-T3 12 MHz, 15 pF load caps, 1 kΩ in XOUT | The guide's crystal |
 | 3.3 V | XC6206 LDO from +5V_MCU | Small; 200 mA is plenty |
 | USB series | 22 Ω | Guide says 27 Ω; 22 Ω is a JLC basic part and fine at full speed. D+/D− about 8 mm, not impedance-controlled |
-| USB-C | GCT USB4110-GF-A, all-SMD, 5.1 kΩ CC pull-downs | Leaves room for the POWER2 connector under it |
+| USB-C | GCT USB4110-GF-A, all-SMD, 5.1 kΩ CC pull-downs | All-SMD, so it fits on the underside under the POWER2 connector |
 | USB power | VBUS → D7 → +5V_MCU; D3 stops it reaching +5V | Flash with USB alone, without powering the arms or the Pi |
 | Reset/boot | BOOTSEL button (TS-1088) via 1 kΩ to QSPI_SS; RUN 10 kΩ pull-up; SWD and RUN on test pads | Recovery without the UART |
 | Status LED | WS2812C-2020 on GP16, supplied through a Schottky (~4.3 V) | 3.3 V data must clear 0.7 × VDD |
@@ -130,21 +130,22 @@ update until it is committed.
 
 | Ref | Part | Pins |
 |---|---|---|
-| J1 | 2 SMD pads, 3.4 mm pitch, 18 AWG | 1 battery +, 2 GND |
-| J2 | as J1 | 1 +5 V to the Pi, 2 GND |
-| J3 | Molex CLIK-Mate 502494-0670, right angle, underside | 1–2 +5V_CUBE, 3 NC, 4 battery sense, 5–6 GND (Cube POWER order) |
-| J4 | JST-GH 3-pin, right angle, at the front edge | 1 into the board (companion TX), 2 out of the board (companion RX), 3 GND |
+| J1 | 2 SMD pads, 2.2 × 2.6 mm, 3.1 mm pitch, 18 AWG; silk − 6S + | + outboard: battery +, − GND |
+| J2 | the same pads; silk − 5V + | + outboard: +5 V to the Pi, − GND |
+| J3 | JST-GH SM06B-GHS-TB (C133065), right angle, top, mouth rearward | 1–2 +5V_CUBE, 3 NC, 4 battery sense, 5–6 GND (Cube POWER order); to the Cube's CLIK-Mate through a pin-for-pin adapter lead |
+| J4 | 3 SMD pads, 2 mm pitch; silk TX RX G, named from the Pi's side | TX into the board (Pi TX), RX out of the board (Pi RX), G GND |
 | J5–J8 | JST-GH SM07B-GHS-TB, right angle | 1 +5 V, 2 CLK, 3 DATA, 4 CLK_OUT NC, 5 DATA_OUT NC, 6 NC, 7 GND |
-| J9 | GCT USB4110-GF-A | USB 2.0 full speed, flashing |
+| J9 | GCT USB4110-GF-A, underside, under J3, mouth 0.3 mm past the rear edge | USB 2.0 full speed, flashing |
 
 ## Layout
 
 - **Stack-up:** 4 layers, 1.6 mm. F.Cu signals + GND pour, **In1.Cu solid GND plane**, In2.Cu signals + GND pour,
   B.Cu signals + GND pour. In1 is exported to the router as a power plane, so no track is ever routed on it.
 - **Placement by region** ([`layout.py`](../hardware/layout.py)): RP2040 and its support on top in the centre; the
-  buffers on the side strips; arm ports at the side edges facing their arms; J2 and J4 (right-angle, mouth
-  forward) at the front edge; J1 on the rear extension's rear edge beside the turned ESC's battery input, with USB-C
-  and BOOTSEL, and J3 under it; both regulators on the underside over the mount's window and the plate's
+  buffers on the side strips; arm ports at the side edges facing their arms. No rear extension (R5): a plain
+  44.4 × 41 mm board. Rear edge: J3 on top at x −1.2 with J9 under it, and J1 at the right (x +7.45 / +10.55),
+  beside the turned ESC's battery input. Front edge: the J4 pads in the centre, SW1 at the left, J2 at the right. J1
+  and J2 share one footprint, told apart by silk; both regulators on the underside over the mount's window and the plate's
   hole, where the 4–4.5 mm inductors fit.
 - **TI layout rules for the regulators** (SNVSBK5A §10, SNVSBF0C §10), drawn by hand and locked
   ([`power_copper.py`](../hardware/power_copper.py)): a 2 mm SW1 track from U1's SW pins over C23's pad into L1; a 1.6

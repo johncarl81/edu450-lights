@@ -16,24 +16,26 @@ strobe, and arming, mode, failsafe, battery and GPS/EKF status.
 
 ## Pictures
 
-<!-- TODO: these board renders are from the v1 layout. They will be replaced after the power-stage re-layout;
-     keep the file names, so the new renders drop in without touching this README. -->
+<!-- The board renders are being replaced with the R5 layout (no rear extension). Keep the file names, so new
+     renders drop in without touching this README. -->
 
 ![The lights + power board, top side, three-quarter view: RP2040 in the middle, four 7-pin arm ports on the side
-edges, the battery pads and USB-C on the rear extension, the companion-computer UART at the front](docs/renders/board_top.png)
+edges, the POWER2 connector and the battery pads at the rear edge, the Pi UART and Pi 5 V pads and the BOOTSEL button
+at the front edge](docs/renders/board_top.png)
 
-*Top side: RP2040, the four arm-light ports (JST-GH 7-pin) on the side edges, battery pads and USB-C on the rear
-extension, Pi UART and Pi 5 V at the front.*
+*Top side: RP2040, the four arm-light ports (JST-GH 7-pin) on the side edges. Rear edge: POWER2 (JST-GH 6-pin) and the
+battery pads. Front edge: BOOTSEL, the Pi UART pads and the Pi 5 V pads.*
 
-![The board's underside: the two buck regulators with their inductors, and the POWER2 connector under the rear
-extension](docs/renders/board_bottom.png)
+![The board's underside: the two buck regulators with their inductors, and the USB-C connector at the rear edge,
+under POWER2](docs/renders/board_bottom.png)
 
-*Underside: the 5 V / 5 A and 5 V / 2 A buck regulators, and the POWER2 backup-power connector.*
+*Underside: the 5 V / 5 A and 5 V / 2 A buck regulators, and the USB-C for flashing at the rear edge.*
 
-![The board fitted under a 4-in-1 ESC in the EDU-450 frame, seen from the rear quarter, with the Pi UART,
-USB-C, BOOTSEL, POWER2 and the ESC labelled; the arm-light leads run from each arm tube straight into the board](docs/renders/board_in_frame.png)
+![The board fitted under a 4-in-1 ESC in the EDU-450 frame, with POWER2, the USB-C, the battery and Pi leads and
+the ESC labelled; the arm-light leads run from each arm tube straight into the board](docs/renders/board_in_frame.png)
 
-*In the frame, under a 30.5 mm 4-in-1 ESC: everything you plug in is reachable from the rear.*
+*In the frame, under a 30.5 mm 4-in-1 ESC turned so its battery leads come in from the rear: POWER2, the USB-C and the
+battery pads are at the rear, the Pi's pads at the front.*
 
 ![Top-down view of a stock EDU-450 frame with the ESC lifted out: the board between the four arm roots, each arm's
 LED lead coming out of its arm tube into the port facing it](docs/renders/board_top_down_no_esc.png)

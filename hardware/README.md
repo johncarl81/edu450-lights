@@ -17,13 +17,26 @@ files, not the KiCad files. See "Rebuilding" below.
 
 | | |
 |---|---|
-| Outline | **44.4 × 41.0 mm**, the ESC's own outline (John's choice, 2026-12-03), 1.5 mm corner chamfers, plus one solid **rear extension 25.2 × 9.4 mm** (x ±12.6, 0.8 mm corner radii; 2026-12-06) |
+| Outline | **44.4 × 41.0 mm**, the ESC's own outline, 1.5 mm corner chamfers. **No extension or tabs (R5)** |
 | Holes | 4 × Ø3.2 on the 30.5 × 30.5 stack pattern, centred on kit (0, 0) |
 | PCB | **4 layers**, 1.6 mm: F.Cu signals + GND pour, In1.Cu solid GND, In2.Cu signals + GND pour, B.Cu signals + GND pour |
-| Assembly | JLC PCBA on **both sides**, every part placed by JLC: **no hand-soldered parts**. John solders only the lead wires J1 (6S in) and J2 (Pi 5 V) at the front corners. The Cube's POWER2 lead plugs into J3 |
+| Assembly | JLC PCBA on **both sides**, every part placed by JLC: **no hand-soldered parts**. You solder only the wire pairs to J1 (6S in, rear edge), J2 (Pi 5 V, front edge) and J4 (Pi UART, front edge). The Cube's POWER2 connects to J3 through a GH6 → CLIK-Mate adapter lead |
 | Parts | $18.15 per board at qty-10 prices (see BOM) |
 
 ![stack-up](stackup.png)
+
+## R5 layout (current)
+
+The final placement has **no extension**: a plain 44.4 × 41 mm board under the 4-in-1 ESC, which is turned 180° so its
+battery leads come in at the rear.
+
+- **Rear edge:** J3 POWER2 (GH6) on top with the USB-C (J9) under it, both mouths rearward; J1 6S pads at the right,
+  beside the ESC's battery input.
+- **Front edge:** the J4 Pi UART pads in the centre, SW1 BOOTSEL at the left, the J2 Pi 5 V pads at the right.
+- **J1 and J2 are identical pads** (+ outboard, silk "− 6S +" and "− 5V +"). Don't swap them.
+
+Sections below that describe a rear tab or a rear extension, and their clearance checks, are from earlier layouts.
+They will be rewritten with the routed R5 board; the connector table is current.
 
 ## Decisions and why
 
@@ -58,11 +71,12 @@ The 11-30 plan read MAVLink from the Cube on GPS1/SERIAL3. GPS1 now carries the 
   - Internal core regulator: VREG_VIN from 3.3 V, VREG_VOUT 1.1 V to DVDD, 1 µF on each. 100 nF at every
     IOVDD/DVDD pin, some on the underside where the pin rows are full.
   - XC6206 3.3 V LDO (C5446) from +5V_MCU.
-  - USB-C (GCT USB4110-GF-A, C5143397, all-SMD: 4 large shell tabs, no through-hole legs) at the rear extension's edge, 5.1 kΩ CC pull-downs, 22 Ω on D+/D− (guide: 27 Ω; 22 Ω is a JLC basic part and fine at full speed). D+/D− are short
+  - USB-C (GCT USB4110-GF-A, C5143397, all-SMD: 4 large shell tabs, no through-hole legs) on the underside at the rear edge, under J3, 5.1 kΩ CC pull-downs, 22 Ω on D+/D− (guide: 27 Ω; 22 Ω is a JLC basic part and fine at full speed). D+/D− are short
     (~8 mm) and not impedance-controlled, which is fine at USB full speed.
   - VBUS reaches +5V_MCU through a B5819W, so USB alone powers the RP2040 for flashing; D3 still stops USB from
     back-feeding the board's +5 V.
-  - BOOTSEL: TS-1088 tactile switch (C720477) at the rear edge beside the USB-C, reachable with a tool from behind.
+  - BOOTSEL: TS-1088 tactile switch (C720477) at the front edge, left (−8.5, 18.6). A backup: normal updates go over the
+    UART or USB without it.
     RUN has a 10 kΩ pull-up; SWCLK, SWDIO and RUN have test pads (TP12–TP14) for SWD.
   - Status LED: WS2812C-2020 (C55109522) on GP16, fed from +5V_MCU through a Schottky (~4.3 V) so the 3.3 V data line
     clears its 0.7 × VDD input threshold.
@@ -87,15 +101,15 @@ Directions are in the kit frame: +Y forward, +X right.
 
 | Ref | Where | Part | Pins |
 |---|---|---|---|
-| J1 | top, **front edge, right corner** (x +8.5), on the PM02 side | 2 SMD wire pads, 2.2 × 3.5 mm, 3.4 mm pitch, 18 AWG | **1 = 6S +** (`VBAT_IN`, outboard at x +10.3), 2 = GND. Tap from the PM02's battery side (XT90 → PM02 input), ahead of the PM02: a ~30 mm run straight back from the PM02 at (9, 47). **Fuse the lead: an inline 5 A blade fuse right at the tap** (see Power → Protection); nothing on the board protects this lead |
-| J2 | top, **front edge, left corner** (x −8.5) | as J1 | **1 = +5 V to the Pi** (outboard at x −10.3), 2 = GND. 3 A peak. Wire it with short 18 AWG to **both** Pi 5 V pins (2 and 4) and **both** GND pins (6 and 9): the 4.86 V worst case in "Output capacitance check" assumes ≈ 15 mΩ of lead. **Check polarity before plugging in**: 5 V on the GPIO header bypasses the Pi's input protection. **Never power the Pi from its USB-C at the same time** |
-| J3 POWER2 | **bottom**, rear extension, centred (x 0), mouth facing rear | Molex CLIK-Mate 6-pin right angle, 502494-0670 (C587930) | **1–2 = +5 V backup, 3 = NC, 4 = battery sense** (120k/10k + 100 nF, **1.94 V at 25.2 V**, 3.24 V at the TVS clamp), **5–6 = GND**: the Cube POWER2 order, so a stock Cube power lead plugs straight in. **Unplug by gripping the housing sides** (friction lock), not the wires: there is about 1.4 mm under the plug |
-| J4 | top, rear tab left piece (x −9.7) | JST-GH 3-pin vertical, BM03B-GHS-TBT (C161691) | 1 = Pi GPIO4 TXD3 (into the board), 2 = Pi GPIO5 RXD3 (from the board), 3 = GND. 1 kΩ series on both lines. Beside the ESC, not under it |
+| J1 | top, **rear edge, right**: GND pad (7.45, −18.25), 6S+ pad (10.55, −18.25) | 2 SMD wire pads, 2.2 × 2.6 mm, 3.1 mm pitch, silk **− 6S +**, 18 AWG | **+ outboard = 6S +** (`VBAT_IN`), − = GND. Beside the turned ESC's battery input. **Fuse the lead: an inline 5 A blade fuse right at the battery tap** (see Power → Protection); nothing on the board protects this lead. **Identical to J2: don't swap them** |
+| J2 | top, **front edge, right**: GND pad (7.45, 18.25), 5V pad (10.55, 18.25) | the same pads, silk **− 5V +** | **+ outboard = +5 V to the Pi**, − = GND. 3 A peak. Wire it with short 18 AWG to **both** Pi 5 V pins (2 and 4) and **both** GND pins (6 and 9): the 4.86 V worst case in "Output capacitance check" assumes ≈ 15 mΩ of lead. **Check polarity and voltage before connecting the Pi**: 5 V on the GPIO header bypasses the Pi's input protection. **Never power the Pi from its USB-C at the same time** |
+| J3 POWER2 | top, **rear edge**, (−1.2, −17.45), mouth rearward | JST-GH 6-pin right angle, SM06B-GHS-TB (C133065) | **1–2 = +5 V backup, 3 = NC, 4 = battery sense** (120k/10k + 100 nF, **1.94 V at 25.2 V**, 3.24 V at the TVS clamp), **5–6 = GND**: the Cube POWER2 order. A pin-for-pin GH6 → CLIK-Mate 6-pin lead (~120 mm) goes to the Cube ([docs/installation.md](../docs/installation.md#power2-adapter-lead)) |
+| J4 | top, **front edge, centre**: pads at x −2 / 0 / +2, y 18.5 | 3 SMD wire pads, 2 mm pitch, silk **TX RX G** (named from the Pi's side) | TX = Pi GPIO4 TXD3 (into the board), RX = Pi GPIO5 RXD3 (from the board), G = GND. 1 kΩ series on both lines. 26 AWG, dressed sideways under the ESC |
 | J5 | top, right edge (y +6.5), facing FR | JST-GH 7-pin right angle, SM07B-GHS-TB (C495552) | **1 +5 V, 2 CLK_IN, 3 DATA_IN, 4 CLK_OUT (NC), 5 DATA_OUT (NC), 6 NC, 7 GND**: the PDB-40A LED port order, see below |
 | J8 | top, right edge (y −6.5), facing BR | as J5 | as J5 |
 | J6 | top, left edge (y +6.5), facing FL | as J5 | as J5 |
 | J7 | top, left edge (y −6.5), facing BL | as J5 | as J5 |
-| J9 USB-C | top, rear extension's edge | GCT USB4110-GF-A (C5143397), all-SMD | For flashing. Its two plastic locating pegs (Ø0.5) reach about 0.62 mm below the board's top face (measured from GCT's 2019-07-10 drawing, front view), so they stop about 1 mm short of J3's housing on the underside. The two npth_inside_courtyard findings for them are DRC exclusions, set by `jlc_prepare.py`. Its mouth overhangs the extension's edge by 0.5 mm, so a plug enters from behind with everything assembled |
+| J9 USB-C | **underside, rear edge, under J3**, (−1.2, −16.63), mouth rearward, 0.3 mm proud | GCT USB4110-GF-A (C5143397), all-SMD | For flashing. The printed ESC frame needs a 1.0 mm relief notch under it (x −8.5 … +6.0, y −21.5 … −11.5) |
 
 **Arm plug pinout (CubePilot/Hexsoon PDB-40A manual, the EDU-450 kit PDB).** Its LED port, counting pin 1 from the
 dot: 1 VCC, 2 CLK_IN, 3 DATA_IN, 4 CLK_OUT, 5 DATA_OUT, 6 NC, 7 GND. The manual's 5 V BEC (5.3 V, 3 A) feeds "Receiver,

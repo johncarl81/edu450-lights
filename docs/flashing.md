@@ -13,12 +13,17 @@ PLATFORMIO_CORE_DIR=$PWD/.pio-core uv run --with platformio pio run
 A new board has no firmware, and only USB can install the first one. No tools are needed: the RP2040's boot ROM
 mounts as a USB drive.
 
-1. Hold **BOOTSEL** (SW1, at the rear edge beside the USB-C).
-2. Plug a USB-C cable into J9, then release the button. A drive called `RPI-RP2` appears.
+1. Hold **BOOTSEL** (SW1, at the front edge, left).
+2. Plug a USB-C cable into J9 (under the board's rear edge, mouth rearward), then release the
+   button. A drive called `RPI-RP2` appears.
 3. Copy `firmware.uf2` onto it. The board reboots into the firmware and its status LED starts a slow blue breath.
 
 If the board is already powered, hold BOOTSEL and short the RUN test pad (TP14) to GND for a moment instead of
 replugging.
+
+Once the board runs this firmware, the button should rarely be needed: updates go over the UART (below), and over
+USB `picotool load -f firmware.uf2` can reboot a running board into its bootloader without it. *That USB path is to be
+confirmed on the first boards*; BOOTSEL is the backup that always works.
 
 USB powers only the RP2040. The arm lights are on the main 5 V rail, so they stay dark until the battery input (J1)
 is powered.

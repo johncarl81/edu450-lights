@@ -8,6 +8,8 @@ This board sits on a flying aircraft's main battery. Read this before you connec
   off the pack; without the fuse a short in the lead or at the board's input has nothing but the battery's own limit.
 - **Up to 6S (25.2 V) only.** The board is designed for 3S–6S LiPo. Its surge clamp starts conducting just above 6S;
   for 6S LiHV (26.1 V) see the TVS note in [`hardware/README.md`](../hardware/README.md).
+- **J1 and J2 look identical.** Battery on J1 (rear, silk − 6S +), never on J2 (front, silk − 5V +): the battery on
+  J2 destroys the Pi and the board's logic.
 - **Polarity.** J1 has reverse-polarity protection; J2 does not protect the Pi. Check J2's polarity with a meter
   before the Pi goes on it: 5 V on the GPIO header bypasses the Pi's own protection.
 - **One supply for the Pi.** Never power the Pi from its USB-C while J2 is connected.

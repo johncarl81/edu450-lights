@@ -15,18 +15,19 @@ breathing when the autopilot is silent.
 
 ## Wiring
 
-An adapter cable from a flight-controller TELEM port (JST-GH 6-pin, Pixhawk standard) to J4 (JST-GH 3-pin):
+A lead from a flight-controller TELEM port (JST-GH 6-pin, Pixhawk standard) soldered to the J4 pads. The pads are
+named from a Pi's side, so the flight controller's TX goes where the Pi's TX would:
 
-![TELEM to J4 adapter: TELEM pin 2 TX to J4 pin 1, TELEM pin 3 RX to J4 pin 2, TELEM pin 6 GND to J4 pin 3; TELEM
+![TELEM to J4: TELEM pin 2 TX to the J4 TX pad, TELEM pin 3 RX to the RX pad, TELEM pin 6 GND to the G pad; TELEM
 +5V, CTS and RTS not connected](images/telem_adapter.png)
 
-| TELEM pin | Signal | J4 pin |
+| TELEM pin | Signal | J4 pad |
 |---|---|---|
 | 1 | +5 V | **not connected**: the board has its own supply |
-| 2 | TX (out of the flight controller) | 1 (into the board) |
-| 3 | RX (into the flight controller) | 2 (out of the board) |
+| 2 | TX (out of the flight controller) | TX (into the board) |
+| 3 | RX (into the flight controller) | RX (out of the board) |
 | 4, 5 | CTS, RTS | not connected |
-| 6 | GND | 3 |
+| 6 | GND | G |
 
 ## ArduPilot settings
 
