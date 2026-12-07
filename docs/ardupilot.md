@@ -42,6 +42,14 @@ divider):
 Leave `BATT2_CURR_PIN` unset: the board does not measure current. The sense voltage is 1.94 V at 25.2 V (6S full) and
 is clamped below 3.3 V, so it is safe for the flight controller's ADC.
 
+## Motor order with the ESC turned (4-in-1 stack)
+
+In the 4-in-1 build the ESC is turned 180° with the board, so its motor outputs swap diagonally
+([installation](installation.md#b-6s-rebuild-4-in-1-esc-stack)). With the motors wired to the nearest outputs, swap
+Motor1 ↔ Motor2 and Motor3 ↔ Motor4 in `SERVOn_FUNCTION` (33 ↔ 34, 35 ↔ 36) for those outputs, or change the ESC's
+own motor order instead. Then, **props off**, run the motor test and check that each motor is in the right place and
+spins the right way before flying.
+
 ## What not to set
 
 - **No ProfiLED outputs on the autopilot.** The board drives the arm lights; ArduPilot's own ProfiLED driver

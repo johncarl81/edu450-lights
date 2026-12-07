@@ -163,11 +163,13 @@ def four_in_one_stack() -> None:
     draw_cube(axis, ("POWER1 from the power module",))
     draw_battery(axis, "6S LiPo, XT90", "Power module (PM02)",
                  ("→ 4-in-1 ESC, → POWER1", "J1 taps its battery side"))
-    axis.text(8.0, 9.3, "4-in-1 ESC above the board: M3 × 8 standoffs + 2 mm grommets", ha="center", fontsize=8,
-              color=NOTE)
+    axis.text(8.0, 9.3, "4-in-1 ESC above the board, also turned: M3 × 8 standoffs + 2 mm grommets", ha="center",
+              fontsize=8, color=NOTE)
+    box(axis, 4.4, 0.45, 3.5, 1.05, "4-in-1 ESC battery input", ("at the rear, beside J1",))
+    wire(axis, [(3.7, 2.15), (4.0, 2.15), (4.0, 0.95), (4.4, 0.95)], POWER, width=3)
     finish(axis, figure, "6S rebuild: the board under a 30.5 mm 4-in-1 ESC stack",
-           "* J3 is on the underside.  J3, J4 and J9 face forward; J1 and J2 are pads on the rear edge.  "
-           "Check J2 polarity before connecting the Pi.",
+           "* J3 is on the underside.  J3, J4 and J9 face forward; J1, J2 and the ESC's battery leads are at the rear.  "
+           "Turning the ESC swaps its motor outputs diagonally: remap the motor order and test with props off.",
            "wiring_4in1_stack")
 
 

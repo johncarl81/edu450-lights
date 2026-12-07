@@ -61,22 +61,31 @@ J2 and J4 to the Raspberry Pi, J3 to the flight controller's POWER2, the four ar
 
 ## (b) 6S rebuild: 4-in-1 ESC stack
 
-![Wiring for a 4-in-1 stack: battery to the power module, a fused tap from the power module's battery side to J1,
+![Wiring for a 4-in-1 stack, board and ESC both turned so the extension faces forward: battery to the power
+module, the ESC's battery input at the rear beside J1, a fused tap from the power module's battery side to J1,
 the power module to the ESC and POWER1, J3 to POWER2, J2 and J4 to the Pi, arm LED leads to J5 to J8](images/wiring_4in1_stack.png)
 
-1. **Stack.** The board goes on the frame's 30.5 mm ESC mount, under the ESC. 4 × M3 × 8 male-female hex standoffs
+1. **Turn the ESC too.** The ESC sits the same way round as the board: both power inputs, the ESC's battery leads
+   and the board's J1/J2 pads, are at the **rear**, on the same side, and the board's extension plugs face the front.
+   Turning the ESC 180° swaps its motor outputs diagonally (the output that drove the front-right motor now sits at
+   the back left). Wire the motors to the nearest outputs, then remap the motor order, either in ArduPilot
+   (`SERVOn_FUNCTION`: swap Motor1 ↔ Motor2 and Motor3 ↔ Motor4 on the outputs, which are diagonal pairs on a quad X)
+   or in the ESC's own motor order. With **props off**, check every motor's position and direction with the motor
+   test before the first flight.
+2. **Stack.** The board goes on the frame's 30.5 mm ESC mount, under the ESC. 4 × M3 × 8 male-female hex standoffs
    go through the board, and the ESC sits on its 2 mm grommets on top, held by M3 × 8 screws into the standoffs.
    That leaves 10 mm from the board's top to the ESC's underside. The board's tallest top-side parts are 4.5 mm, so
    check that the parts on your ESC's underside leave air between the two.
-2. **Battery (J1), with the fuse.** Tap from the battery side of the power module (between the battery connector and
-   the power module's input), through the inline 5 A fuse, to J1. The tap is about 30 mm from the board.
-3. **Flight controller.** POWER1 stays on the power module; the Cube's POWER2 lead goes to J3. The board's backup
+3. **Battery (J1), with the fuse.** Tap from the battery side of the power module (between the battery connector and
+   the power module's input), through the inline 5 A fuse, to J1. The ESC's own battery leads leave from the
+   same rear side, beside J1. The tap is about 30 mm from the board.
+4. **Flight controller.** POWER1 stays on the power module; the Cube's POWER2 lead goes to J3. The board's backup
    regulator takes over if POWER1 drops out.
-4. **Arm lights.** Each arm's LED lead runs out of its arm tube straight to the port facing it (BL → J5, BR → J6,
+5. **Arm lights.** Each arm's LED lead runs out of its arm tube straight to the port facing it (BL → J5, BR → J6,
    FR → J7, FL → J8), with no plug in between. The leads need JST-GH 7-pin plugs in the PDB-40A order
    ([connectors](#connectors)).
-5. **Pi power, Pi UART:** as in (a), steps 4 and 5.
-6. **Access when assembled.** The arm ports are reachable between the arm roots. J4 plugs in from above, beside the
+6. **Pi power, Pi UART:** as in (a), steps 4 and 5.
+7. **Access when assembled.** The arm ports are reachable between the arm roots. J4 plugs in from above, beside the
    ESC. USB-C, BOOTSEL and J3 face forward. J1 and J2 are pads at the rear edge, under the ESC's outline: you can
    solder them with the ESC fitted (fine conical tip, from the rear, at a low angle), but it is easier before; *to be
    confirmed on the first build* with the board turned. Dress the front arms' LED leads outboard of the extension,
