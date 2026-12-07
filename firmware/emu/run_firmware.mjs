@@ -7,7 +7,7 @@
 //
 // output.json:
 //   frames   one entry per burst on the arm clock (GP15): {start_ms, bit_ns, nibbles}, where nibbles[i] is
-//            GP26..29 (arms BL, BR, FR, FL) sampled at the i-th rising clock edge
+//            GP26..29 (FR, FL, BL, BR) sampled at the i-th rising clock edge
 //   status   the WS2812 status LED (GP16) decoded from pulse widths: {at_ms, rgb}
 //   replies  text the firmware sent on UART0 TX (GP0)
 //   boots    how many times the board started (1 + reboots)

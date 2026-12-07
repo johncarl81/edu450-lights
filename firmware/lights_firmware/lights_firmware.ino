@@ -22,7 +22,7 @@
 #include "updater.h"
 
 // RP2040 pin map, hardware/README.md
-#define LED_DATA_BASE_PIN 26  // GP26..29 = BL, BR, FR, FL data (board rotated 180°; renderer.h), via 74AHCT125
+#define LED_DATA_BASE_PIN 26  // GP26..29 = FR, FL, BL, BR data, through the 74AHCT125
 #define LED_CLOCK_PIN 15
 #define POWER_GOOD_PIN 14     // LMR36520 PG, open drain with R5 pull-up: high = Cube backup supply good
 #define PI_TX_PIN 0           // MCU_TX -> Pi GPIO5 RXD3

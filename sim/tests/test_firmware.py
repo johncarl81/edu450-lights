@@ -86,10 +86,10 @@ class FrameFormatTest(RendererTestCase):
 
 
 class ArmMappingTest(RendererTestCase):
-    """The board mounts rotated 180° in the frame (USB-C and J3/J4 forward), so each port drives the diagonally
-    opposite arm. The protocol's arm names are physical; this pins which GPIO (and port) carries each."""
+    """Which GPIO (and arm port) carries each physical arm. The protocol's arm names are physical; this pins the
+    wiring, so a change to it (such as a board turned in the frame) has to be made here on purpose."""
 
-    PHYSICAL_ARM_ON_GPIO = {26: "BL", 27: "BR", 28: "FR", 29: "FL"}   # J5, J6, J7, J8
+    PHYSICAL_ARM_ON_GPIO = {26: "FR", 27: "FL", 28: "BL", 29: "BR"}   # J5, J6, J7, J8
     COLOUR_OF_ARM = {"FR": 0x11, "FL": 0x22, "BL": 0x33, "BR": 0x44}
 
     def testEachPhysicalArmIsOnItsGpio(self):
