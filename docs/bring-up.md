@@ -31,7 +31,7 @@ The small RGB LED on the board says what the firmware is doing.
 
 - [ ] Hold BOOTSEL, plug in USB-C (J9). A drive called `RPI-RP2` appears.
 - [ ] Copy `firmware.uf2` onto it ([firmware updates](flashing.md)). The status LED breathes blue.
-- [ ] Optional: a 3.3 V USB-serial adapter on the J4 pads (adapter TX → TX pad, RX → RX pad, GND → G), then
+- [ ] Optional: a 3.3 V USB-serial adapter on J4 through a GH 3-pin lead (adapter TX → pin 1 TX, RX → pin 2 RX, GND → pin 3 G), then
       `edu450-lights send "?" --port /dev/ttyUSB0` answers `OK fw=… pg=0 …` (`pg=0`: the backup supply is off on
       USB power).
 

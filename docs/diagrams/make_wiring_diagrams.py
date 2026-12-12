@@ -27,14 +27,15 @@ NOTE = "#666666"
 # Board geometry in diagram units, as seen from above with the aircraft's front at the top. Board millimetres (kit
 # frame, +Y forward, board 44.4 x 41, no extension) map as x -> 8 + x * 4 / 44.4 and y -> 5.1 + y * 3 / 41.
 # Rear edge: J3 (POWER2, GH6, mouth rearward) with J9 (USB-C) under it, and the J1 battery pads at the right.
-# Front edge: the J4 UART pads in the centre, SW1 (BOOTSEL) at the left, the J2 Pi 5 V pads at the right.
+# Front edge: J4 (UART, GH3, mouth forward) in the centre, SW1 (BOOTSEL) at the left, the J2 Pi 5 V pads at the right.
+# J1 and J2 both have + inboard and GND outboard (R6).
 BOARD = (6.0, 3.6, 4.0, 3.0)
 MM = 4 / 44.4
 J3_X = 8 - 1.2 * MM
-J1_GND_X = 8 + 7.45 * MM
-J1_PLUS_X = 8 + 10.55 * MM
-J2_GND_X = J1_GND_X
-J2_PLUS_X = J1_PLUS_X
+J1_PLUS_X = 8 + 7.45 * MM
+J1_GND_X = 8 + 10.55 * MM
+J2_PLUS_X = 8 + 6.4 * MM
+J2_GND_X = 8 + 10.4 * MM
 J4_X = 8.0
 SW1_X = 8 - 8.5 * MM
 
@@ -111,7 +112,7 @@ def draw_pi(axis):
     wire(axis, [(J2_PLUS_X, 6.6), (J2_PLUS_X, 7.3), (12.2, 7.3)], POWER, "J2 5V+ → pins 2 + 4", 1, "below")
     wire(axis, [(J2_GND_X, 6.6), (J2_GND_X, 7.6), (12.2, 7.6)], GROUND, "J2 GND → pins 6 + 9", 1)
     wire(axis, [(J4_X, 6.6), (J4_X, 8.3), (12.2, 8.3)], SIGNAL,
-         "J4 pads TX / RX / G → Pi pins 7 / 29 / 30", 1, width=1.4)
+         "J4 GH3 TX / RX / G → Pi pins 7 / 29 / 30", 1, width=1.4)
 
 
 def draw_cube(axis, extra_lines=()):
@@ -148,7 +149,8 @@ def finish(axis, figure, title, notes, name):
     plt.close(figure)
 
 
-WARNING = "J1 and J2 have identical pads: check which is which (silk \u2212 6S + / \u2212 5V +) before soldering."
+WARNING = ("Don't swap J1 and J2: J1 is 6S IN 25V (3.1 mm pitch), J2 is PI 5V OUT (4.0 mm). "
+           "Both have + inboard.")
 
 
 def stock_edu450() -> None:
@@ -160,7 +162,7 @@ def stock_edu450() -> None:
     draw_battery(axis, "4S or 6S LiPo", "Hexsoon PDB-40A",
                  ("J1 taps its battery pads", "ESCs, POWER1 unchanged"))
     finish(axis, figure, "Stock EDU-450: keep the PDB, move the arm lights to the board",
-           "* J9 (USB-C, flashing) is on the underside, under J3.  18 AWG for J1 and J2, 26 AWG for J4.\n" + WARNING,
+           "* J9 (USB-C, flashing) is on the underside, under J3.  18 AWG for J1 and J2; J4 takes a GH3 lead.\n" + WARNING,
            "wiring_stock_edu450")
 
 
@@ -185,9 +187,9 @@ def four_in_one_stack() -> None:
 def telem_adapter() -> None:
     figure, axis = plt.subplots(figsize=(9, 4.2))
     box(axis, 0.3, 0.3, 3.0, 3.6, "Flight controller", ("TELEM port", "JST-GH 6-pin"))
-    box(axis, 6.0, 0.35, 2.6, 2.9, "Board J4", ("3 solder pads",), fill=BOARD_FILL)
-    rows = (("1 +5V", None, "not connected"), ("2 TX", "TX pad (in)", SIGNAL), ("3 RX", "RX pad (out)", SIGNAL),
-            ("4 CTS", None, "not connected"), ("5 RTS", None, "not connected"), ("6 GND", "G pad", GROUND))
+    box(axis, 6.0, 0.35, 2.6, 2.9, "Board J4", ("JST-GH 3-pin",), fill=BOARD_FILL)
+    rows = (("1 +5V", None, "not connected"), ("2 TX", "1 TX (in)", SIGNAL), ("3 RX", "2 RX (out)", SIGNAL),
+            ("4 CTS", None, "not connected"), ("5 RTS", None, "not connected"), ("6 GND", "3 G", GROUND))
     for index, (left, right, what) in enumerate(rows):
         y = 2.45 - index * 0.36
         axis.text(3.1, y, left, ha="right", va="center", fontsize=8.5)
@@ -200,7 +202,7 @@ def telem_adapter() -> None:
     axis.set_ylim(-0.3, 4.4)
     axis.set_aspect("equal")
     axis.axis("off")
-    axis.text(0.3, 4.3, "Standalone mode (planned): TELEM lead → J4 pads", fontsize=12, fontweight="bold", va="top")
+    axis.text(0.3, 4.3, "Standalone mode (planned): TELEM lead → J4", fontsize=12, fontweight="bold", va="top")
     axis.text(0.3, -0.1, "ArduPilot: SERIALn_PROTOCOL 2, SERIALn_BAUD 115.  The board has its own 5 V; leave TELEM "
               "+5V unconnected.", fontsize=7.5, color=NOTE)
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)

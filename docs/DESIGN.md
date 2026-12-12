@@ -105,6 +105,7 @@ Follows Raspberry Pi's *Hardware design with RP2040* minimal design. Differences
 | 3.3 V | XC6206 LDO from +5V_MCU | Small; 200 mA is plenty |
 | USB series | 22 Ω | Guide says 27 Ω; 22 Ω is a JLC basic part and fine at full speed. D+/D− about 8 mm, not impedance-controlled |
 | USB-C | GCT USB4110-GF-A, all-SMD, 5.1 kΩ CC pull-downs | All-SMD, so it fits on the underside under the POWER2 connector |
+| USB ESD | USBLC6-2SC6 (U8) between the connector and the 22 Ω resistors | The port is plugged by hand at the field; cheap insurance |
 | USB power | VBUS → D7 → +5V_MCU; D3 stops it reaching +5V | Flash with USB alone, without powering the arms or the Pi |
 | Reset/boot | BOOTSEL button (TS-1088) via 1 kΩ to QSPI_SS; RUN 10 kΩ pull-up; SWD and RUN on test pads | Recovery without the UART |
 | Status LED | WS2812C-2020 on GP16, supplied through a Schottky (~4.3 V) | 3.3 V data must clear 0.7 × VDD |
@@ -121,8 +122,9 @@ update until it is committed.
 - **74AHCT125** (TI, TSSOP-14): TTL input thresholds, so 3.3 V logic in gives clean 5 V out. Outputs always enabled.
   U3 drives FL and BL, U4 FR and BR; gates 1–2 face the rear and drive the rear arm.
 - One clock, buffered once per arm, plus one data line per arm: arms need not be daisy-chained.
-- 33 Ω series resistors at every buffer output for the ~250 mm leads beside the phase wires. DNP 0603 pads
-  (C10–C17) for 47–100 pF filter caps if a lead needs them.
+- 33 Ω series resistors at every buffer output for the ~250 mm leads beside the phase wires. 47 pF C0G caps
+  (C10–C17) at the connectors, fitted: 33 Ω × 47 pF ≈ 1.6 ns against a 2.5 µs bit, and they take the edge off
+  hand-plug ESD.
 - 10 kΩ pull-downs on clock and data keep the buffers' inputs low while the RP2040 boots.
 - J4 has 1 kΩ in series on both lines, so neither side back-feeds the other when one is unpowered.
 
@@ -130,22 +132,25 @@ update until it is committed.
 
 | Ref | Part | Pins |
 |---|---|---|
-| J1 | 2 SMD pads, 2.2 × 2.6 mm, 3.1 mm pitch, 18 AWG; silk − 6S + | + outboard: battery +, − GND |
-| J2 | the same pads; silk − 5V + | + outboard: +5 V to the Pi, − GND |
+| J1 | 2 SMD pads, 2.2 × 2.6 mm, 3.1 mm pitch, 18 AWG; bold silk 6S IN 25V, a filled + block | + inboard: battery +; − outboard (GND by the standoff, where a stray strand is harmless) |
+| J2 | 2 SMD pads, 4.0 mm pitch; bold silk PI 5V OUT; D9 SMF6.0A TVS beside it | + inboard: +5 V to the Pi; − outboard |
 | J3 | JST-GH SM06B-GHS-TB (C133065), right angle, top, mouth rearward | 1–2 +5V_CUBE, 3 NC, 4 battery sense, 5–6 GND (Cube POWER order); to the Cube's CLIK-Mate through a pin-for-pin adapter lead |
-| J4 | 3 SMD pads, 2 mm pitch; silk TX RX G, named from the Pi's side | TX into the board (Pi TX), RX out of the board (Pi RX), G GND |
+| J4 | JST-GH SM03B-GHS-TB (C514175), right angle, top, front edge, mouth forward; silk PI UART, G RX TX | 1 TX into the board (Pi TX), 2 RX out of the board (Pi RX), 3 GND; names from the Pi's side |
 | J5–J8 | JST-GH SM07B-GHS-TB, right angle | 1 +5 V, 2 CLK, 3 DATA, 4 CLK_OUT NC, 5 DATA_OUT NC, 6 NC, 7 GND |
-| J9 | GCT USB4110-GF-A, underside, under J3, mouth 0.3 mm past the rear edge | USB 2.0 full speed, flashing |
+| J9 | GCT USB4110-GF-A, underside, under J3, shell flush with the rear edge | USB 2.0 full speed, flashing |
 
 ## Layout
 
-- **Stack-up:** 4 layers, 1.6 mm. F.Cu signals + GND pour, **In1.Cu solid GND plane**, In2.Cu signals + GND pour,
-  B.Cu signals + GND pour. In1 is exported to the router as a power plane, so no track is ever routed on it.
+- **Stack-up:** 6 layers, 1.6 mm, JLC's default stack. F.Cu signals + GND pour, **In1.Cu solid GND plane**, In2.Cu
+  signals + power lanes + GND pour, In3.Cu signals + GND pour, **In4.Cu solid GND plane**, B.Cu signals + GND pour.
+  In1 and In4 are exported to the router as power planes, so no track is ever routed on them. Four layers left the
+  last nets routable only through long multi-via detours. All vias are epoxy filled and capped (JLC's default on
+  6 layers), so vias in pads are fine.
 - **Placement by region** ([`layout.py`](../hardware/layout.py)): RP2040 and its support on top in the centre; the
-  buffers on the side strips; arm ports at the side edges facing their arms. No rear extension (R5): a plain
+  buffers on the side strips; arm ports at the side edges facing their arms. No rear extension: a plain
   44.4 × 41 mm board. Rear edge: J3 on top at x −1.2 with J9 under it, and J1 at the right (x +7.45 / +10.55),
-  beside the turned ESC's battery input. Front edge: the J4 pads in the centre, SW1 at the left, J2 at the right. J1
-  and J2 share one footprint, told apart by silk; both regulators on the underside over the mount's window and the plate's
+  beside the turned ESC's battery input. Front edge: J4 (GH3) in the centre, SW1 at the left, J2 at the right. J1
+  (3.1 mm pitch) and J2 (4.0 mm) differ in pitch and bold silk; both regulators on the underside over the mount's window and the plate's
   hole, where the 4–4.5 mm inductors fit.
 - **TI layout rules for the regulators** (SNVSBK5A §10, SNVSBF0C §10), drawn by hand and locked
   ([`power_copper.py`](../hardware/power_copper.py)): a 2 mm SW1 track from U1's SW pins over C23's pad into L1; a 1.6

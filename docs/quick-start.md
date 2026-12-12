@@ -7,18 +7,18 @@ From a bare board to lit arms in five steps. Everything here is expanded in the 
 
 ## What's on the board
 
-The board comes assembled: every part is placed by the fab. You solder only the battery and Pi wires to pads.
+The board comes assembled: every part is placed by the fab. You solder only the battery and Pi 5 V wires to pads.
 
 | Connector | What plugs in |
 |---|---|
-| J1 (pads, rear edge, silk − 6S +) | battery in, 3S–6S, through an inline fuse |
-| J2 (pads, front edge, silk − 5V +) | +5 V out to a Raspberry Pi (optional) |
+| J1 (pads, rear edge, silk 6S IN 25V, + inboard) | battery in, 3S–6S, through an inline fuse |
+| J2 (pads, front edge, silk PI 5V OUT, + inboard) | +5 V out to a Raspberry Pi (optional) |
 | J3 POWER2 (JST-GH 6-pin, rear) | backup power to the flight controller (optional), through an adapter lead |
-| J4 (pads TX RX G, front) | the Pi's UART (or, later, a flight-controller TELEM port) |
+| J4 (JST-GH 3-pin, front) | the Pi's UART (or, later, a flight-controller TELEM port) |
 | J5–J8 | the four arm-light leads |
 | J9 USB-C (under the rear edge), SW1 BOOTSEL (front left) | firmware flashing |
 
-**J1 and J2 are identical pads. Don't swap them**: the battery on J2 destroys the Pi
+**Don't swap J1 and J2** (3.1 mm vs 4.0 mm pitch, read the silk): the battery on J2 destroys the Pi
 ([installation](installation.md#connectors)).
 
 ## What else you need
@@ -29,8 +29,8 @@ The board comes assembled: every part is placed by the fab. You solder only the 
 - **JST-GH 7-pin 1:1 leads**, only if the kit's arm LED leads don't reach the board.
 - **A JST-GH 6-pin to CLIK-Mate 6-pin lead**, pin for pin, about 120 mm, if you want POWER2 backup power: make it
   from a spare Cube power lead and a pre-crimped GH lead ([how](installation.md#power2-adapter-lead)).
-- **26 AWG wire** for the three J4 pads to the Pi's header (or, for standalone mode later, to a TELEM lead:
-  [standalone.md](standalone.md)).
+- **A JST-GH 3-pin to Dupont lead** for J4 to the Pi's header ([pinout](installation.md#pi-uart-lead)), or, for
+  standalone mode later, a GH 6-pin to GH 3-pin TELEM lead ([standalone.md](standalone.md)).
 - M3 standoffs and screws for the 30.5 mm mount, and for a stock EDU-450 the printable adapter plate (STL to come).
 - A bench power supply with a current limit, for the first power-on.
 
