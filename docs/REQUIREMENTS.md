@@ -44,11 +44,11 @@ board, which must not be ordered ([`hardware/TODO.md`](../hardware/TODO.md)).
 | # | Requirement | Why | Status | Where checked |
 |---|---|---|---|---|
 | M1 | 30.5 × 30.5 mm M3 stack pattern, directly under a 4-in-1 ESC | One coherent stack on the ESC mount | Met | [`design.py`](../hardware/design.py) holes, placement checks in `make_pcb.py place` |
-| M2 | Outline 44.4 × 41.0 mm, the ESC's own, with no extension (R5) | Matches the ESC; nothing reaches past it towards the arm-root MT60 clips | Met (design) | `design.py` outline. The USB-C's mouth is 0.3 mm proud of the rear edge: the printed ESC frame needs a 1.0 mm relief notch |
+| M2 | Outline 44.4 × 41.0 mm, the ESC's own, with no extension | Matches the ESC; nothing reaches past it towards the arm-root MT60 clips | Met (design) | `design.py` outline. The USB-C's shell is flush with the rear edge; the printed ESC frame needs a 1.0 mm relief notch so a plug fits |
 | M3 | Stack height: M3 × 8 standoffs plus the ESC's 2 mm grommets; parts under the ESC ≤ 4.5 mm | 10 mm from board top to ESC underside; leaves about 3.5 mm of air if the ESC has 2 mm of parts underneath | Partly | Per-region height checks in `make_pcb.py place`. The ESC's underside part height is still to measure |
 | M4 | Underside parts within the mount's clearances: ≤ 6.5 mm over the frame window, ≤ 2.5 mm over the frame ring, nothing on the insert bosses | The regulators sit over the plate's 40 mm hole | Met | `make_pcb.py place` region checks |
-| M5 | Connectors reachable after assembly: J3, USB-C and the J1 pads at the rear edge, beside the ESC's battery input; the J2 and J4 pads and SW1 at the front edge | No disassembly to plug in, flash or solder the leads | Partly | R5 placement. To re-check on the stack model and the first build: J1 beside the ESC's battery leads and the rear clips, J2/J4 soldering under the ESC's front edge, and the relocated ESC capacitor |
-| M6 | Arm ports in the PDB-40A 7-pin JST-GH LED-port order (1 +5 V, 2 CLK, 3 DATA, 4–5 chain outputs NC, 6 NC, 7 GND) | The kit's arm plugs fit 1:1 | Partly | Pinout from the PDB-40A manual; the 1.25 mm GH pitch is still to confirm on a real plug |
+| M5 | Connectors reachable after assembly: J3, USB-C and the J1 pads at the rear edge, beside the ESC's battery input; J4 (GH3, mouth forward), the J2 pads and SW1 at the front edge | No disassembly to plug in, flash or solder the leads | Partly | R5/R6 placement. To re-check on the first build: J1 beside the ESC's battery leads and the rear clips, J2 soldering and the J4 plug under the ESC's front edge, and the relocated ESC capacitor |
+| M6 | Arm ports in the PDB-40A 7-pin JST-GH LED-port order (1 +5 V, 2 CLK, 3 DATA, 4–5 chain outputs NC, 6 NC, 7 GND) | The kit's arm plugs fit 1:1 | Met (design) | Pinout from the PDB-40A manual; the 1.25 mm GH pitch measured on a real plug (7.43 mm across the end pins) |
 | M7 | Mounting on a stock EDU-450 (PDB kept) | Fit without the 4-in-1 rebuild | Not yet | Printable adapter planned; STL to be made |
 
 ## Manufacturing
@@ -56,7 +56,7 @@ board, which must not be ordered ([`hardware/TODO.md`](../hardware/TODO.md)).
 | # | Requirement | Why | Status | Where checked |
 |---|---|---|---|---|
 | P1 | Fully machine-assembled (JLC PCBA, both sides); only the J1/J2 lead wires are hand-soldered | Repeatable builds, no fine-pitch hand soldering | Met (design) | BOM/CPL generated from `design.py`; every part has an LCSC number |
-| P2 | Inside JLC 4-layer capabilities, checked by KiCad DRC with JLC's rules | Fab acceptance | Partly | Rules in `make_pcb.BOARD_RULES` / `.kicad_dru`; DRC clean on the previous board; current board not routed |
-| P3 | Every placement (pin 1, polarity, origin) matches JLC's own footprints | JLC places with its footprints, not KiCad's | Met (previous board) | [`verify_jlc_cpl.py`](../hardware/verify_jlc_cpl.py), diodes and LEDs by pin name |
+| P2 | Inside JLC 6-layer capabilities, checked by KiCad DRC with JLC's rules | Fab acceptance | Met (design) | Rules in `make_pcb.BOARD_RULES` / `.kicad_dru`; R6 DRC 0 violations / 0 unconnected / 0 parity; independent fab review 2026-12-12: order. JLCDFM by hand at ordering |
+| P3 | Every placement (pin 1, polarity, origin) matches JLC's own footprints | JLC places with its footprints, not KiCad's | Met (120/120 on R6) | [`verify_jlc_cpl.py`](../hardware/verify_jlc_cpl.py), diodes and LEDs by pin name |
 | P4 | A turnkey alternative that assembles a single board | Fewer boards for a first build | Met | `fab_pcbway/` ([`ORDER_PCBWAY.md`](../hardware/ORDER_PCBWAY.md)) |
 | P5 | Every KiCad file generated from source | Schematic, board and BOM cannot drift apart | Met | `check_netlist.py` compares the exported netlist with `design.py` |

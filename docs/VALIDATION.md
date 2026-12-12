@@ -9,14 +9,16 @@ is what the first boards must pass.
 | Check | What it catches | Tool | Status |
 |---|---|---|---|
 | ERC | Schematic errors | `kicad-cli sch erc` | 0 violations |
-| Netlist parity | The schematic drifting from the source | [`check_netlist.py`](../hardware/check_netlist.py) against `design.nets()` | Matches: 76 nets, 133 parts |
+| Netlist parity | The schematic drifting from the source | [`check_netlist.py`](../hardware/check_netlist.py) against `design.nets()` | Matches: 76 nets, 139 parts |
 | Placement checks | Courtyards, hole and boss keep-outs, per-region height limits (top under the ESC, bottom over the mount's window and ring), connectors facing out | `make_pcb.py place` | 0 problems |
-| KiCad DRC with JLC rules | Track/space 0.10, hole-to-copper 0.20, annular rings, copper-to-edge 0.30, silk 0.15, mask web 0.10, unconnected items, schematic parity | `make_fab.sh` (refuses Gerbers unless clean) | Clean on the previous routed board; the current board is not routed yet |
-| Power-width rules | Any power track narrower than its net class (Battery, Rail5V, Switch, LED, Power) | DRC rules written by `make_pcb.py` | Added after the first review; first run on the next routed board |
-| CPL against JLC's footprints | Pin 1, rotation, origin; diodes and LEDs by the pad JLC **names** cathode, not by number | [`verify_jlc_cpl.py`](../hardware/verify_jlc_cpl.py), run by `make_fab.sh` | 106/106 on the previous board |
-| Net-class audit | A power net missing from the class table (how the 0.15 mm switch nodes got through) | | In progress |
-| Current-capacity path check | Every high-current path wide enough end to end, vias included | | In progress |
-| Ground-plane continuity | In1 kept a solid GND plane, no tracks or splits on it | | In progress |
+| KiCad DRC with JLC rules | Track/space 0.10, hole-to-copper 0.20, annular rings, copper-to-edge 0.30, silk 0.15, mask web 0.10, unconnected items, schematic parity | `make_fab.sh` (refuses Gerbers unless clean) | R6: 0 violations, 0 unconnected, 0 parity errors (two documented exclusions: J9's plastic pegs inside J3's courtyard) |
+| Power-width rules | Any power track narrower than its net class (Battery, Rail5V, Switch, LED, Power) | DRC rules written by `make_pcb.py` | Clean on R6 |
+| CPL against JLC's footprints | Pin 1, rotation, origin; diodes and LEDs by the pad JLC **names** cathode, not by number | [`verify_jlc_cpl.py`](../hardware/verify_jlc_cpl.py), run by `make_fab.sh` | 120/120 on R6 (72 top, 48 bottom) |
+| Net-class audit | A power net missing from the class table (how the 0.15 mm switch nodes got through) | [`power_checks.py`](../hardware/power_checks.py), run by `make_fab.sh` | 0 failures on R6 |
+| Current-capacity path check | Every high-current path wide enough end to end, vias included (max-flow over the copper, IPC-2152) | `power_checks.py` | 0 failures on R6 |
+| Ground-plane continuity | In1 and In4 solid GND planes, one piece each, no tracks or splits | `power_checks.py` | 0 failures on R6 |
+| EMI layout | Hot loops with ground under them on the inner layers, no tracks under the switch nodes or feedback copper, every pour fragment stitched | [`emi_checks.py`](../hardware/emi_checks.py) | 0 failures on R6 |
+| Pad spacing | SMD pads of different parts on different nets ≥ 0.2 mm | [`pad_spacing.py`](../hardware/pad_spacing.py) | 0 failures on R6 (two named U1 NC-pin exceptions) |
 | JLC DFM | Fab's own check on the Gerbers | JLCDFM, by hand before ordering | Not yet |
 
 ## Simulation
@@ -70,7 +72,16 @@ designed it. The first round stopped the order:
 | F3 described as protecting the Pi from an arm short | | Description corrected: it trips in seconds; a current-limit switch would be needed |
 
 Recommendations taken: an inline fuse ahead of Q1 (the J1 lead fuse). Considered and not taken: SMBJ30A (see
-[DESIGN.md](DESIGN.md#protection)). A second review round is due once the re-placed board is routed.
+[DESIGN.md](DESIGN.md#protection)).
+
+Later rounds, each by fresh reviewers given the files rather than the designer's conclusions:
+
+| Round | Board | Verdict | What it found, and what changed |
+|---|---|---|---|
+| R5 electrical + fab (2026-12-07) | R5 placement | Fix first | J2's polarity reversed against J1; In2 tracks under U1's switch node and feedback. J1/J2 now both + inboard, J2 at 4.0 mm pitch with bold silk, a 5 V TVS (D9) at J2, keep-outs under the hot loops |
+| R6 electrical + fab (2026-12-07) | 6 layers, routed | Fix first | No electrical blockers. Long stubs to the arm-port caps, extra RP2040/flash decoupling, the order sheet still calling J4 wire pads. Fixed; USB ESD (U8) added and C10–C17 fitted |
+| R6 confirmation (2026-12-07) | R6 after fixes | Order | One pad-to-pad gap (C52/C56) widened; a pad-spacing gate added to `make_fab.sh` |
+| R6 final (2026-12-12) | committed R6 board | Order | Fresh Gerber export identical to `hardware/fab/`; every limit inside JLC's 6-layer rules; all earlier findings closed. Order-sheet fixes: stamp-hole tabs 2–6 mm from the corner chamfers, quantity wording. Notes: the status LED's data margin (≈ 3.2 V needed from 3.3 V), schematic field mismatches that don't reach the fab files |
 
 ## Hardware bring-up test plan
 

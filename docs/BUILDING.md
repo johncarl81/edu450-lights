@@ -118,8 +118,9 @@ uv run pytest -m slow            # scripted flight (~85 s) and the firmware bina
   via-in-pad fill, the placement-preview rotations to check, the extended parts.
 - PCBWay turnkey, from 1 board: [`hardware/ORDER_PCBWAY.md`](../hardware/ORDER_PCBWAY.md).
 
-**Do not order the files currently in `hardware/fab/`.** They are the previous layout, which failed the first
-independent review; the re-placed board is not routed yet ([VALIDATION.md](VALIDATION.md#independent-reviews)).
+`hardware/fab/` holds the R6 board's files, which passed the final independent review on 2026-12-12
+([VALIDATION.md](VALIDATION.md#independent-reviews)). Follow ORDER.md's checklist before paying (live stock, JLCDFM,
+the placement preview).
 
 ## Updating from the design repository
 
