@@ -10,11 +10,13 @@ This reads only the CPL make_bom.py wrote, not its correction table, so it check
 
 Run (KiCad's Python, network for the first fetch):
     flatpak run --filesystem=$PWD --command=python3 org.kicad.KiCad verify_jlc_cpl.py
-Exit code 1 if any part fails; parts with no JLC footprint data are listed as unverified.
+Exit code 1 if any part fails or can't be checked (no JLC footprint data), unless --allow-unverified.
+VERIFY_OFFLINE=1 uses the cache only (and is how the "EasyEDA down" path is tested).
 """
 import csv
 import json
 import math
+import os
 import sys
 import time
 import urllib.request
@@ -29,7 +31,18 @@ import design  # noqa: E402
 CACHE = HERE / "build" / "easyeda"
 API = "https://easyeda.com/api/products/{}/components?version=6.4.19.5"
 EASYEDA_UNIT = 0.254                    # mm per EasyEDA unit (10 mil)
-TOLERANCE = 0.25                        # mm, JLC pin centre off its KiCad pad (or split-pad group centre)
+# Pin centre to pad centre, scaled to the part's tightest pad pitch: a quarter of it, within 0.1-0.4 mm. A 0.5 mm
+# pitch USON/WQFN allows 0.125 mm; an inductor whose JLC land pattern sits 0.35 mm further out still passes.
+TOLERANCE_FRACTION, TOLERANCE_MIN, TOLERANCE_MAX = 0.25, 0.1, 0.4
+# JLC pad numbers that name the same pad differently (mounting tabs, merged USB-C pin pairs): LCSC -> {JLC: KiCad}.
+PAD_ALIASES = {
+    "C495552": {"8": "MP", "9": "MP"},                         # SM07B-GHS-TB mounting tabs
+    "C133065": {"7": "MP", "8": "MP"},
+    "C133065": {"7": "MP", "8": "MP"},                         # SM06B-GHS-TB mounting tabs
+    "C514175": {"4": "MP", "5": "MP"},                         # SM03B-GHS-TB mounting tabs (guessed as SM06B)
+    "C5143397": {"A1B12": "A1", "B1A12": "B1", "A4B9": "A4", "B4A9": "B4",
+                 "8": "SH", "9": "SH", "10": "SH", "11": "SH"},  # USB4110: stacked pin pairs, shell tabs
+}
 
 
 def jlc_footprint(lcsc):
@@ -41,9 +54,9 @@ def jlc_footprint(lcsc):
             try:
                 data = json.loads(path.read_text())["result"]["packageDetail"]["dataStr"]
                 break
-            except (ValueError, KeyError, TypeError):
-                path.unlink()
-        if attempt == 3:
+            except (ValueError, KeyError, TypeError, OSError):
+                path.unlink(missing_ok=True)
+        if attempt == 3 or os.environ.get("VERIFY_OFFLINE"):
             return None, None, {}
         try:
             request = urllib.request.Request(API.format(lcsc), headers={"User-Agent": "verify_jlc_cpl"})
@@ -88,37 +101,53 @@ def by_function(jlc_pads, jlc_names, symbol, footprint):
     return renumbered
 
 
+def aliased(jlc_pads, lcsc):
+    renamed = {}
+    for number, pads in jlc_pads.items():
+        renamed.setdefault(PAD_ALIASES.get(lcsc, {}).get(number, number), []).extend(pads)
+    return renamed
+
+
+def tolerance(footprint):
+    centres = [(pad.GetNumber(), pad.GetPosition()) for pad in footprint.Pads()
+               if pad.GetAttribute() != pcbnew.PAD_ATTRIB_NPTH and pad.GetNumber()]
+    pitch = min((pcbnew.ToMM((a[1] - b[1]).EuclideanNorm()) for i, a in enumerate(centres) for b in centres[i + 1:]
+                 if a[0] != b[0]), default=1.0)
+    return min(max(pitch * TOLERANCE_FRACTION, TOLERANCE_MIN), TOLERANCE_MAX)
+
+
 def check(footprint, cpl_row, jlc_pads):
+    """(worst pin-centre to pad-centre distance mm, note), or (None, why the pad sets differ)."""
     bottom = cpl_row["Layer"].lower() == "bottom"
     place = view(float(cpl_row["Mid X"].rstrip("m")), float(cpl_row["Mid Y"].rstrip("m")), bottom)
     rotation = float(cpl_row["Rotation"])
     kicad_pads = {}
     for pad in footprint.Pads():
-        if pad.GetAttribute() != pcbnew.PAD_ATTRIB_NPTH:
+        if pad.GetAttribute() != pcbnew.PAD_ATTRIB_NPTH and pad.GetNumber():
             kicad_pads.setdefault(pad.GetNumber(), []).append(pad)
-    common = sorted(number for number in kicad_pads if number in jlc_pads)
-    if len(common) < 2:
-        return None, f"pad numbers don't match: KiCad {sorted(kicad_pads)}, JLC {sorted(jlc_pads)}"
+    jlc_only = sorted(set(jlc_pads) - set(kicad_pads))
+    matched = [pad for number in set(jlc_pads) & set(kicad_pads) for pad in kicad_pads[number]]
+    # KiCad pads with a net and no JLC counterpart pass only if stacked on a matched pad (USB-C A12 under A1).
+    kicad_only = sorted(number for number in set(kicad_pads) - set(jlc_pads)
+                        if any(pad.GetNetname() for pad in kicad_pads[number])
+                        and not all(any((pad.GetPosition() - other.GetPosition()).EuclideanNorm() < pcbnew.FromMM(0.05)
+                                        for other in matched) for pad in kicad_pads[number]))
+    if jlc_only or kicad_only or len(matched) < 2:
+        return None, f"pad sets differ: KiCad-only {kicad_only}, JLC-only {jlc_only}"
     worst = 0.0
-    for number in common:
-        pads = kicad_pads[number]
-        centres = [view(pcbnew.ToMM(pad.GetPosition().x), -pcbnew.ToMM(pad.GetPosition().y), bottom) for pad in pads]
+    for number in set(jlc_pads) & set(kicad_pads):
+        centres = [view(pcbnew.ToMM(pad.GetPosition().x), -pcbnew.ToMM(pad.GetPosition().y), bottom)
+                   for pad in kicad_pads[number]]
         group_centre = (sum(c[0] for c in centres) / len(centres), sum(c[1] for c in centres) / len(centres))
         for jlc_pad in jlc_pads[number]:
             offset = rotate(jlc_pad, rotation)
             spot = (place[0] + offset[0], place[1] + offset[1])
-            board_spot = view(*spot, bottom)
-            on_pad = any(pad.HitTest(pcbnew.VECTOR2I(pcbnew.FromMM(board_spot[0]), pcbnew.FromMM(-board_spot[1])))
-                         for pad in pads)
-            # A pin "lands" when its centre is on a KiCad pad of the same number. Split exposed pads (several
-            # KiCad pads, one number): the JLC pad centre sits at the group's centre.
-            miss = min(math.hypot(spot[0] - c[0], spot[1] - c[1]) for c in centres)
-            if len(pads) > 1 and len(jlc_pads[number]) == 1:
-                miss = math.hypot(spot[0] - group_centre[0], spot[1] - group_centre[1])
-            elif on_pad:
-                miss = min(miss, 0.0)
+            if len(centres) > 1 and len(jlc_pads[number]) == 1:
+                miss = math.dist(spot, group_centre)          # one JLC exposed pad over KiCad's split pad
+            else:
+                miss = min(math.dist(spot, centre) for centre in centres)
             worst = max(worst, miss)
-    return worst, f"{len(common)} pad numbers"
+    return worst, f"{len(set(jlc_pads) & set(kicad_pads))} pad numbers"
 
 
 CATHODE_NAMES = {"K", "-", "CATHODE", "C"}
@@ -145,11 +174,17 @@ def polarity_problem(footprint, cpl_row, jlc_pads, jlc_names, symbol):
 
 
 def main():
-    board = pcbnew.LoadBoard(str(HERE / "lights_power_board.kicad_pcb"))
+    import argparse
+    parser = argparse.ArgumentParser()
+    parser.add_argument("cpl", nargs="?", default=str(HERE / "fab" / "jlc_cpl.csv"))
+    parser.add_argument("--allow-unverified", action="store_true",
+                        help="exit 0 even if some parts could not be checked (no JLC footprint data)")
+    args = parser.parse_args()
+    board = pcbnew.LoadBoard(os.environ.get("LIGHTS_BOARD", str(HERE / "lights_power_board.kicad_pcb")))
     lcsc = {part.ref: part.lcsc for part in design.PARTS}
     symbols = {part.ref: part.symbol for part in design.PARTS}
     failed, unverified = [], []
-    with open(sys.argv[1] if len(sys.argv) > 1 else HERE / "fab" / "jlc_cpl.csv") as handle:
+    with open(args.cpl) as handle:
         rows = list(csv.DictReader(handle))
     for row in rows:
         reference = row["Designator"]
@@ -158,25 +193,28 @@ def main():
             unverified.append(f"{reference} ({lcsc[reference]}): no JLC footprint data")
             continue
         footprint = board.FindFootprintByReference(reference)
-        worst, note = check(footprint, row, by_function(jlc_pads, jlc_names, symbols[reference], footprint))
+        worst, note = check(footprint, row, aliased(by_function(jlc_pads, jlc_names, symbols[reference], footprint),
+                                                    lcsc[reference]))
+        limit = tolerance(footprint)
         reversed_part = polarity_problem(footprint, row, jlc_pads, jlc_names, symbols[reference])
         if reversed_part:
             failed.append(f"{reference} ({lcsc[reference]}, {package}): {reversed_part}")
             continue
         if worst is None:
-            unverified.append(f"{reference} ({lcsc[reference]}, {package}): {note}")
-        elif worst > TOLERANCE:
-            failed.append(f"{reference} ({lcsc[reference]}, {package}): pins land up to {worst:.2f} mm from their "
-                          f"pads ({note})")
+            failed.append(f"{reference} ({lcsc[reference]}, {package}): {note}")
+        elif worst > limit:
+            failed.append(f"{reference} ({lcsc[reference]}, {package}): pin centres up to {worst:.2f} mm from their "
+                          f"pad centres, limit {limit:.2f} ({note})")
         else:
-            print(f"ok    {reference:5} {row['Layer']:6} rot {row['Rotation']:>5}  worst {worst:.2f} mm  {package}")
+            print(f"ok    {reference:5} {row['Layer']:6} rot {row['Rotation']:>5}  worst {worst:.2f} / {limit:.2f} mm  "
+                  f"{package}")
     for line in failed:
         print("FAIL  " + line)
     for line in unverified:
         print("UNVERIFIED  " + line)
     print(f"{len(rows)} parts: {len(rows) - len(failed) - len(unverified)} ok, {len(failed)} failed, "
           f"{len(unverified)} unverified")
-    sys.exit(1 if failed else 0)
+    sys.exit(1 if failed or (unverified and not args.allow_unverified) else 0)
 
 
 if __name__ == "__main__":

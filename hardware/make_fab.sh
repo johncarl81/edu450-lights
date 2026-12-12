@@ -4,36 +4,69 @@
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
-board="${here}/lights_power_board.kicad_pcb"
+# LIGHTS_BOARD=<copy.kicad_pcb>: gate a board copy (its .kicad_pro/.kicad_sch beside it); outputs still go to fab/.
+board="$(realpath "${LIGHTS_BOARD:-${here}/lights_power_board.kicad_pcb}")"
 fab="${here}/fab"
 kicad_cli=(flatpak run --filesystem=/tmp --filesystem="${here}" --command=kicad-cli org.kicad.KiCad)
+kicad_python=(flatpak run --filesystem="${here}" --env=LIGHTS_BOARD="${board}" --command=python3 org.kicad.KiCad)
 force="${1:-}"
 
 mkdir -p "${fab}" "${here}/build"
-"${kicad_cli[@]}" pcb drc --severity-error --schematic-parity --format report \
-  -o "${fab}/drc_report.txt" "${board}" || true
-errors="$(grep -E '^\*\* Found [0-9]+ DRC violations' "${fab}/drc_report.txt" | grep -oE '[0-9]+' || echo 0)"
-unconnected="$(grep -E '^\*\* Found [0-9]+ unconnected' "${fab}/drc_report.txt" | grep -oE '[0-9]+' || echo 0)"
-echo "DRC: ${errors} violations, ${unconnected} unconnected items (fab/drc_report.txt)"
-if [[ "${errors}" != "0" || "${unconnected}" != "0" ]] && [[ "${force}" != "--force" ]]; then
+# Netlist: the schematic against design.py (nets, footprints, and every part on the board).
+"${kicad_cli[@]}" sch export netlist --format kicadsexpr -o "${here}/build/lights_power_board.net" \
+  "${here}/lights_power_board.kicad_sch" >/dev/null
+(cd "${here}" && python3 check_netlist.py build/lights_power_board.net) || { echo "check_netlist.py failed" >&2; exit 1; }
+
+# DRC with pours refilled. A fresh report every run, and all three summary lines must be present and zero
+# (violations, unconnected pads, schematic-parity footprint errors), or nothing is written.
+report="${fab}/drc_report.txt"
+rm -f "${report}"
+"${kicad_cli[@]}" pcb drc --severity-error --schematic-parity --refill-zones --format report \
+  -o "${report}" "${board}" >/dev/null || true          # its exit code is not the gate; the report below is
+[[ -s "${report}" ]] || { echo "DRC wrote no report" >&2; exit 1; }
+count() { grep -E "^\*\* Found [0-9]+ $1" "${report}" | grep -oE '[0-9]+' | head -1; }
+errors="$(count 'DRC violations')"; unconnected="$(count 'unconnected pads')"; parity="$(count 'Footprint errors')"
+if [[ -z "${errors}" || -z "${unconnected}" || -z "${parity}" ]]; then
+  echo "DRC report is missing a summary line (violations/unconnected/footprint errors): ${report}" >&2
+  exit 1
+fi
+echo "DRC: ${errors} violations, ${unconnected} unconnected pads, ${parity} footprint (parity) errors (${report})"
+if [[ "${errors}" != "0" || "${unconnected}" != "0" || "${parity}" != "0" ]] && [[ "${force}" != "--force" ]]; then
   echo "Not writing Gerbers: fix DRC first (or --force for a review copy, never for ordering)." >&2
   exit 1
 fi
 
-# Power integrity (net-class audit, current-capacity paths, In1 continuity): any failure stops the build.
-if ! flatpak run --filesystem="${here}" --command=python3 org.kicad.KiCad "${here}/power_checks.py" \
+# Power integrity (net-class audit, current-capacity paths, In1 / In4 plane continuity): any failure stops the build.
+if ! "${kicad_python[@]}" "${here}/power_checks.py" \
     | grep -v -i debug | tee "${here}/build/power_checks.txt"; then
   echo "power_checks.py failed: see build/power_checks.txt" >&2
   exit 1
 fi
-for plane in In1.Cu F.Cu B.Cu; do
+# EMI: GND pours bonded to the planes (>= 2 vias per fragment, <= 5 mm to a via; stitch_ground.py adds them), hot
+# loops and FB nodes clear on the inner layers.
+if ! "${kicad_python[@]}" "${here}/emi_checks.py" \
+    | grep -v -i debug | tee "${here}/build/emi_checks.txt"; then
+  echo "emi_checks.py failed: run stitch_ground.py on the routed board; see build/emi_checks.txt" >&2
+  exit 1
+fi
+for plane in In1.Cu In2.Cu In3.Cu In4.Cu F.Cu B.Cu; do
   "${kicad_cli[@]}" pcb export pdf --mode-single --layers "${plane},Edge.Cuts" --scale 0 --black-and-white \
     -o "${here}/build/plane_${plane%.Cu}.pdf" "${board}" >/dev/null
   pdftoppm -r 200 -png -singlefile "${here}/build/plane_${plane%.Cu}.pdf" "${here}/build/plane_${plane%.Cu}"
 done
-echo "plane renders: build/plane_In1.png, build/plane_F.png, build/plane_B.png"
+echo "plane renders: build/plane_{In1,In2,In3,In4,F,B}.png"
+# Pad-to-pad spacing between parts on different nets (>= 0.2 mm), which the courtyard exemptions hide from DRC.
+if ! "${kicad_python[@]}" "${here}/pad_spacing.py" "${board}" | grep -v -i debug | tee "${here}/build/pad_spacing.txt"; then
+  echo "pad_spacing.py failed: see build/pad_spacing.txt" >&2
+  exit 1
+fi
+# Vias in SMD pads and the via sizes, for ORDER.md's POFV note (recount after every re-route).
+"${kicad_python[@]}" "${here}/via_in_pad.py" "${board}" | grep -v -i debug > "${here}/build/via_in_pad.txt"
+head -2 "${here}/build/via_in_pad.txt"
 
-"${kicad_cli[@]}" pcb export gerbers --layers F.Cu,In1.Cu,In2.Cu,B.Cu,F.Paste,B.Paste,F.SilkS,B.SilkS,F.Mask,B.Mask,Edge.Cuts \
+# A fresh Gerber folder every run: a stale set (another board name, or the old 4-layer stack) must not reach the zip.
+rm -rf "${fab}/gerbers"
+"${kicad_cli[@]}" pcb export gerbers --layers F.Cu,In1.Cu,In2.Cu,In3.Cu,In4.Cu,B.Cu,F.Paste,B.Paste,F.SilkS,B.SilkS,F.Mask,B.Mask,Edge.Cuts \
   --subtract-soldermask -o "${fab}/gerbers/" "${board}"
 "${kicad_cli[@]}" pcb export drill --format excellon --excellon-separate-th -o "${fab}/gerbers/" "${board}"
 "${kicad_cli[@]}" pcb export pos --format csv --units mm --side both --exclude-dnp -o "${fab}/positions.csv" "${board}"
@@ -41,13 +74,13 @@ echo "plane renders: build/plane_In1.png, build/plane_F.png, build/plane_B.png"
 (cd "${fab}" && rm -f gerbers.zip && zip -qr gerbers.zip gerbers)
 (cd "${here}" && python3 make_bom.py)
 # Every CPL line against JLC's own footprint for that part: pin 1, polarity and origin (fetches into build/easyeda).
-flatpak run --filesystem="${here}" --command=python3 org.kicad.KiCad "${here}/verify_jlc_cpl.py" \
+"${kicad_python[@]}" "${here}/verify_jlc_cpl.py" \
   | grep -vE "^ok " || { echo "jlc_cpl.csv failed verify_jlc_cpl.py: do not upload it" >&2; exit 1; }
 echo "fab/gerbers.zip, fab/jlc_bom.csv, fab/jlc_cpl.csv written"
 
 # PCBWay turnkey package (ORDER_PCBWAY.md): same Gerbers, MPN BOM, KiCad-native centroid, assembly drawing.
 (cd "${here}" && python3 make_pcbway.py)
-flatpak run --filesystem="${here}" --command=python3 org.kicad.KiCad "${here}/pcbway_drawing.py" | grep -v -i debug || true
+"${kicad_python[@]}" "${here}/pcbway_drawing.py" | grep -v -i debug || true
 pdfunite "${here}/fab_pcbway/build_top.pdf" "${here}/fab_pcbway/build_bottom.pdf" "${here}/fab_pcbway/assembly_drawing.pdf"
 rm -f "${here}/fab_pcbway/build_top.pdf" "${here}/fab_pcbway/build_bottom.pdf"
 echo "fab_pcbway/: gerbers.zip, pcbway_bom.xlsx/.csv, pcbway_centroid.csv, assembly_drawing.pdf written"

@@ -85,7 +85,8 @@ def write_bom(rows):
     try:
         from openpyxl import Workbook
     except ImportError:
-        return False
+        (OUT / "pcbway_bom.xlsx").unlink(missing_ok=True)    # an old xlsx must not outlive the csv it came from
+        raise SystemExit("make_pcbway.py: openpyxl missing, so pcbway_bom.xlsx can't be written (pip install openpyxl)")
     workbook = Workbook()
     sheet = workbook.active
     sheet.title = "BOM"

@@ -89,7 +89,7 @@ def stackup_drawing():
          [(-20.2, -14.2), (14.2, 20.2)]),
         ("insert bosses (Ø14)", design.MOUNT_TOP_Z, design.BOSS_TOP_Z, (0.1, 0.72, 0.68),
          [(-half - 7, -half + 7), (half - 7, half + 7)]),
-        ("lights + power board, 4-layer 1.6", design.BOARD_BOTTOM_Z, design.BOARD_TOP_Z, (0.1, 0.35, 0.2),
+        ("lights + power board, 6-layer 1.6 (F / GND / In2 / In3 / GND / B)", design.BOARD_BOTTOM_Z, design.BOARD_TOP_Z, (0.1, 0.35, 0.2),
          [(-22.2, 22.2)]),
         (f"M3 x {design.STANDOFF_LENGTH:.0f} M-F standoffs", design.BOARD_TOP_Z, design.BOARD_TOP_Z + design.STANDOFF_LENGTH,
          (0.8, 0.65, 0.3), [(-half - 2.75, -half + 2.75), (half - 2.75, half + 2.75)]),

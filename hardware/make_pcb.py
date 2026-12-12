@@ -15,6 +15,8 @@ Freerouting instead of route.py:
 """
 import json
 import math
+import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -26,18 +28,66 @@ import design  # noqa: E402
 from layout import AUTO, BOTTOM_VIA_STRIPS, COURTYARD_OVERLAP_OK, LAYOUT, NEAR, OPENINGS  # noqa: E402
 
 NAME = "lights_power_board"
-BOARD_FILE = HERE / f"{NAME}.kicad_pcb"
-PROJECT_FILE = HERE / f"{NAME}.kicad_pro"
+# LIGHTS_BOARD: run the tools on a board copy (e.g. build/r5_work.kicad_pcb, with its own .kicad_pro beside it).
+BOARD_FILE = Path(os.environ.get("LIGHTS_BOARD", HERE / f"{NAME}.kicad_pcb")).resolve()
+PROJECT_FILE = BOARD_FILE.with_suffix(".kicad_pro")
 KICAD_FOOTPRINTS = Path("/app/extensions/Library/footprints")
 ORIGIN = (100.0, 100.0)                # KiCad page position of kit (0, 0)
+# Six layers (John 2026-12-07): F / In1 GND plane / In2 signal + power / In3 signal / In4 GND plane / B.
+COPPER_LAYERS = 6
+LAYER_NAMES = {"F": pcbnew.F_Cu, "In1": pcbnew.In1_Cu, "In2": pcbnew.In2_Cu, "In3": pcbnew.In3_Cu,
+               "In4": pcbnew.In4_Cu, "B": pcbnew.B_Cu}
+PLANE_LAYERS = (pcbnew.In1_Cu, pcbnew.In4_Cu)
+# JLCPCB 1.6 mm 6-layer stack, 1 oz outer / 0.5 oz inner (jlcpcb.com/impedance, read 2026-12-07: the "no requirement"
+# default; JLC06161H-3313 has the same shape with a 0.1088 mm 2116 centre). Thicknesses in mm; prepreg / core Er from
+# the same page. In2 and In3 sit 0.12 mm apart and 0.55 mm from their planes: cross them at right angles.
+STACKUP = (
+    ("F.Cu", "copper", 0.035, None, None),
+    ("dielectric 1", "prepreg", 0.0994, "3313", 4.1),
+    ("In1.Cu", "copper", 0.0152, None, None),
+    ("dielectric 2", "core", 0.55, "FR4", 4.6),
+    ("In2.Cu", "copper", 0.0152, None, None),
+    ("dielectric 3", "prepreg", 0.1164, "2116", 4.16),
+    ("In3.Cu", "copper", 0.0152, None, None),
+    ("dielectric 4", "core", 0.55, "FR4", 4.6),
+    ("In4.Cu", "copper", 0.0152, None, None),
+    ("dielectric 5", "prepreg", 0.0994, "3313", 4.1),
+    ("B.Cu", "copper", 0.035, None, None),
+)
 
-# JLCPCB 4-layer standard capability is 0.09/0.09 mm trace/space; these leave margin.
-# Signal / logic-supply / ground clearance 0.10: the RP2040's 0.4 mm QFN pins need it (JLC 4-layer allows 0.09).
+
+def write_stackup(path):
+    """KiCad's Python can't edit the board stackup, so the (stackup ...) block goes into the saved file's (setup ...)
+    as text (replacing any earlier one). It feeds the Gerber job file and KiCad's impedance calculator."""
+    lines = ['\t\t(stackup', '\t\t\t(layer "F.SilkS" (type "Top Silk Screen"))',
+             '\t\t\t(layer "F.Paste" (type "Top Solder Paste"))',
+             '\t\t\t(layer "F.Mask" (type "Top Solder Mask") (thickness 0.01))']
+    for name, kind, thickness, material, epsilon in STACKUP:
+        extra = f' (material "{material}") (epsilon_r {epsilon}) (loss_tangent 0.02)' if material else ""
+        lines.append(f'\t\t\t(layer "{name}" (type "{kind}") (thickness {thickness}){extra})')
+    lines += ['\t\t\t(layer "B.Mask" (type "Bottom Solder Mask") (thickness 0.01))',
+              '\t\t\t(layer "B.Paste" (type "Bottom Solder Paste"))',
+              '\t\t\t(layer "B.SilkS" (type "Bottom Silk Screen"))',
+              '\t\t\t(copper_finish "ENIG")', '\t\t\t(dielectric_constraints no)', '\t\t)']
+    text = Path(path).read_text()
+    start = text.find("\t\t(stackup\n")
+    if start >= 0:
+        end = text.find("\n\t\t)\n", start) + len("\n\t\t)\n")
+        text = text[:start] + text[end:]
+    marker = "\t(setup\n"
+    if marker not in text:
+        raise SystemExit(f"{path}: no (setup) block")
+    Path(path).write_text(text.replace(marker, marker + "\n".join(lines) + "\n", 1))
+
+# JLCPCB multilayer (6-layer) standard capability is 0.09/0.09 mm trace/space at 1 oz; these leave margin.
+# Signal / logic-supply / ground clearance 0.10: the RP2040's 0.4 mm QFN pins need it (JLC allows 0.09).
 # Power clearances 0.15: IPC-2221 B4 (external, under solder mask) asks 0.13 mm up to 50 V and the TVS clamps the
 # battery side at 42 V. 0.2 could not reach the LM76005's EN pin between two GND pins at 0.5 mm pitch.
 NET_CLASSES = {
     "Default": {"track_width": 0.15, "clearance": 0.1, "via_diameter": 0.5, "via_drill": 0.3},
-    "Battery": {"track_width": 0.8, "clearance": 0.15, "via_diameter": 0.8, "via_drill": 0.4},
+    # Battery and LED vias 1.0/0.6: ~1.6 A each (power_checks.py's via model), so one via per layer change carries
+    # the 1.5 A of VIN_PI / the LED rail.
+    "Battery": {"track_width": 0.8, "clearance": 0.15, "via_diameter": 1.0, "via_drill": 0.6},
     "Rail5V": {"track_width": 1.0, "clearance": 0.15, "via_diameter": 0.8, "via_drill": 0.4},
     "Power": {"track_width": 0.5, "clearance": 0.15, "via_diameter": 0.6, "via_drill": 0.3},
     "Supply": {"track_width": 0.3, "clearance": 0.1, "via_diameter": 0.5, "via_drill": 0.3},
@@ -47,7 +97,7 @@ NET_CLASSES = {
     # SW1 at 5 A peak: IPC-2221 asks ~1.8 mm of 1 oz outer copper for a 20 C rise.
     "SwitchHigh": {"track_width": 2.0, "clearance": 0.2, "via_diameter": 0.8, "via_drill": 0.4},
     # LED rail: up to the 1.5 A PTC.
-    "LED": {"track_width": 0.8, "clearance": 0.15, "via_diameter": 0.8, "via_drill": 0.4},
+    "LED": {"track_width": 0.8, "clearance": 0.15, "via_diameter": 1.0, "via_drill": 0.6},
 }
 NET_CLASS_OF = {
     "VBAT_IN": "Battery", "VBAT": "Battery", "VIN_PI": "Battery",
@@ -106,7 +156,7 @@ def write_project():
 # JLCPCB multilayer capabilities (jlcpcb.com capabilities pages, read 2026-12-06). The board setup holds the global
 # minimums; the .kicad_dru adds what the board setup can't say (per-type annular ring, mask web, courtyard margins).
 BOARD_RULES = {
-    "min_clearance": 0.1,                  # JLC 4-layer 0.09/0.09; we use 0.10
+    "min_clearance": 0.1,                  # JLC multilayer 0.09/0.09; we use 0.10
     "min_track_width": 0.1,
     "min_via_diameter": 0.45,              # JLC: below 0.3 drill / 0.45 pad costs extra; we use 0.5/0.3 and up
     "min_through_hole_diameter": 0.3,
@@ -127,7 +177,9 @@ def write_rules():
     overlap_pairs = " || ".join(f"(A.Reference == '{a}' && B.Reference == '{b}')"
                                 for pair in sorted(tuple(sorted(pair)) for pair in COURTYARD_OVERLAP_OK)
                                 for a, b in (pair, pair[::-1]))
-    (HERE / f"{NAME}.kicad_dru").write_text(
+    standoffs = " || ".join(f"A.intersectsCourtyard('H{index}')" for index in range(1, 5))
+    solid = " || ".join(f"A.Parent == '{ref}'" for ref in SOLID_GND_REFS)
+    PROJECT_FILE.with_suffix(".kicad_dru").write_text(
         '(version 1)\n'
         '(rule "pour spokes"\n  (constraint min_resolved_spokes 1))\n'
         f'(rule "courtyard margins"\n  (condition "{overlap_pairs}")\n'
@@ -136,24 +188,46 @@ def write_rules():
         '  (constraint annular_width (min 0.15mm)))\n'
         '(rule "JLC via annular ring"\n  (condition "A.Type == \'Via\'")\n  (constraint annular_width (min 0.1mm)))\n'
         '(rule "JLC hole to copper"\n  (constraint hole_clearance (min 0.2mm)))\n'
+        # JLC multilayer: inner-layer PTH pad hole to copper 0.3 mm (vias keep the 0.2 above).
+        '(rule "JLC inner-layer PTH hole to copper"\n  (layer inner)\n'
+        '  (condition "A.Type == \'Pad\' && A.Pad_Type == \'Through-hole\'")\n'
+        '  (constraint hole_clearance (min 0.3mm)))\n'
         # KiCad's GCT USB4110 footprint has its own corner GND pads 0.194 mm from its own locating-peg holes.
         '(rule "USB4110 footprint pads to its own pegs"\n  (condition "A.Parent == \'J9\' && B.Parent == \'J9\'")\n'
         '  (constraint hole_clearance (min 0.19mm)))\n'
         '(rule "JLC hole to hole"\n  (constraint hole_to_hole (min 0.2mm)))\n'
         '(rule "JLC copper to edge"\n  (constraint edge_clearance (min 0.3mm)))\n'
+        # Review 2026-12-07: nothing but GND under the M3 hex standoffs (F.Cu tracks: STANDOFF_H* rule areas).
+        f'(rule "standoff hex: GND vias only"\n  (condition "A.Type == \'Via\' && A.NetName != \'GND\' && ({standoffs})")\n'
+        '  (constraint disallow via))\n'
+        # Power-loop and connector-return GND pads: solid to the pours, no thermal spokes. The hand-soldered wire
+        # pads (J1/J2/J4) keep their thermals.
+        f'(rule "power ground pads solid"\n  (condition "A.Type == \'Pad\' && A.NetName == \'GND\' && ({solid})")\n'
+        '  (constraint zone_connection solid))\n'
         '(rule "JLC silkscreen"\n  (layer "?.Silkscreen")\n  (constraint silk_clearance (min 0.15mm))\n'
         '  (constraint text_height (min 1.0mm))\n  (constraint text_thickness (min 0.15mm)))\n'
         + power_width_rules())
 
 
+# GND pads joined solid to the pours (review S5): converter input/output caps, the TVS, the POWER2 return.
+SOLID_GND_REFS = ("C5", "C20", "C21", "C22", "C26", "C27", "C28", "C29", "C31", "C32", "C33", "C36", "C37", "C38",
+                  "D2", "J3")
+
 # Power tracks may neck down only where they land on fine-pitch pins (inside these courtyards).
+EP_PASTE_RATIO = {"U2": -0.1}  # r6 F-S4: exposed-pad paste ratio per ref
 NECK_DOWN_REFS = ("U1", "U2", "U3", "U4", "U5", "U6", "U7", "J3", "J5", "J6", "J7", "J8", "J9", "Q1")
 
 
 def power_width_rules():
     """One DRC rule per power class: any segment narrower than the class width fails, except inside NECK_DOWN_REFS."""
     allowed = " && ".join([f"!A.intersectsCourtyard('{ref}')" for ref in NECK_DOWN_REFS]
-                          + ["!A.enclosedByArea('FB1_SENSE')"])      # the LM76005's thin VOUT sense (power_copper.py)
+                          + ["!A.enclosedByArea('FB1_SENSE')", "!A.enclosedByArea('FB2_SENSE')",
+                             "!A.enclosedByArea('LIGHT_BRANCH')",    # thin VOUT senses, mA-only branches (power_copper.py,
+                                                                     # repair_unconnected.py light)
+                             "!A.enclosedByArea('LED_SW_NECK')",     # R26.2's 0.4 mm exit between L1 and F2 (1.5 A,
+                                                                     # build/ledsw_lane.py, power_checks)
+                             "!A.enclosedByArea('C27_LINK')"])       # +5V L1 -> C27 at 0.74 mm under C26.2, in parallel
+                                                                     # with the In2 bridge for J2's 3 A (power_checks)
     rules = []
     for net_class, rule in NET_CLASSES.items():
         if net_class in ("Default", "Ground"):
@@ -199,7 +273,7 @@ def outline_shapes(board):
 def place():
     write_project()
     board = pcbnew.BOARD()
-    board.SetCopperLayerCount(4)
+    board.SetCopperLayerCount(COPPER_LAYERS)
     outline_shapes(board)
     net_items = {}
     for net in design.nets():
@@ -243,22 +317,33 @@ def place_near(board, net_items):
 
 def export_dsn():
     """Separate process from "place": KiCad caches the project it opened first, so the net classes in the new
-    .kicad_pro only apply to a board loaded fresh."""
-    board = pcbnew.LoadBoard(str(BOARD_FILE))
+    .kicad_pro only apply to a board loaded fresh.
+
+    Pre-pass for Freerouting 1.9 (its normalize recursion aborted run 6 on overlapping and grid-staircase wiring):
+    resolve same-net collinear overlaps, merge/straighten chains, and refuse to export if any overlap is left. It runs
+    in its own process on a scratch copy (build/<name>_dsn.kicad_pcb): KiCad 10's Python crashes when one process
+    edits copper and then removes zones or exports. The saved board keeps its copper; the .ses import replaces it."""
+    BUILD.mkdir(exist_ok=True)
+    staged = BUILD / f"{NAME}_dsn.kicad_pcb"
+    subprocess.run([sys.executable, str(HERE / "repair_unconnected.py"), "prepass", str(BOARD_FILE), str(staged)],
+                   check=True)
+    board = pcbnew.LoadBoard(str(staged))
     check_net_classes(board)
     for zone in list(board.Zones()):
-        if zone.GetLayer() != pcbnew.In1_Cu:
-            board.Remove(zone)            # outer pours are refilled after import; only In1 is a true plane
-    BUILD.mkdir(exist_ok=True)
+        keepout = zone.GetIsRuleArea() and (zone.GetDoNotAllowTracks() or zone.GetDoNotAllowVias())
+        if zone.GetLayer() not in PLANE_LAYERS and not keepout:
+            board.Remove(zone)            # pours are refilled after import; only In1 and In4 are true planes
     if not pcbnew.ExportSpecctraDSN(board, str(BUILD / f"{NAME}.dsn")):
         raise SystemExit("DSN export failed")
-    # In1 must stay a solid GND plane: as a "power" layer Freerouting uses it for the plane only, never for tracks.
+    # In1 and In4 must stay solid GND planes: as "power" layers Freerouting uses them for the plane only, never for
+    # tracks.
     dsn = BUILD / f"{NAME}.dsn"
     text = dsn.read_text()
-    marker = "(layer In1.Cu\n      (type signal)"
-    if marker not in text:
-        raise SystemExit("DSN: In1.Cu layer block not found")
-    text = text.replace(marker, "(layer In1.Cu\n      (type power)")
+    for plane in ("In1.Cu", "In4.Cu"):
+        marker = f"(layer {plane}\n      (type signal)"
+        if marker not in text:
+            raise SystemExit(f"DSN: {plane} layer block not found")
+        text = text.replace(marker, f"(layer {plane}\n      (type power)")
     # Locked copper (hand power copper, ground fan-out) as "protect": Freerouting 1.9 re-routed "fix" wires.
     dsn.write_text(text.replace("(type fix)", "(type protect)"))
 
@@ -297,6 +382,9 @@ def add_part(board, part, net_items, x, y, rotation, side):
         net = part.pins.get(pad.GetNumber())
         if net is not None:
             pad.SetNet(net_items[net])
+        # The stock PowerPAD-8 cuts each EP sub-pad's paste 20 % per side (about 36 % coverage); -0.1 gives ~64 %.
+        if part.ref in EP_PASTE_RATIO and pad.GetLocalSolderPasteMarginRatio():
+            pad.SetLocalSolderPasteMarginRatio(EP_PASTE_RATIO[part.ref])
     if part.dnp:
         footprint.SetAttributes(footprint.GetAttributes() | pcbnew.FP_DNP)
     if part.supplier != "JLC PCBA":
@@ -399,13 +487,13 @@ def autoplace(board, net_items, parts):
 
 
 def add_ground_planes(board):
-    """GND: a solid plane on In1, and pours on the other three copper layers round the routing."""
+    """GND: solid planes on In1 and In4, and pours on the four routed layers round the routing."""
     ground = board.FindNet("GND")
-    for layer, priority in ((pcbnew.In1_Cu, 0), (pcbnew.In2_Cu, 0), (pcbnew.B_Cu, 0), (pcbnew.F_Cu, 0)):
+    for layer in (pcbnew.In1_Cu, pcbnew.In4_Cu, pcbnew.In2_Cu, pcbnew.In3_Cu, pcbnew.B_Cu, pcbnew.F_Cu):
         zone = pcbnew.ZONE(board)
         zone.SetLayer(layer)
         zone.SetNet(ground)
-        zone.SetAssignedPriority(priority)
+        zone.SetAssignedPriority(0)
         outline = zone.Outline()
         outline.NewOutline()
         for x, y in board_outline():
@@ -492,8 +580,8 @@ def top_limit(boxes):
 
 
 def bottom_limit(boxes):
-    """Underside height limit for a part's courtyard: deep over D-07's frame window, 2.5 mm over its ring, and
-    down to the plate outside the ring."""
+    """Underside height limit for a part's courtyard: deep over D-07's frame window, 2.5 mm over its ring (more inside
+    the frame's relief notch), and down to the plate outside the ring."""
     window_x, window_y = design.MOUNT_WINDOW
     ring_x, ring_y = design.MOUNT_RING_OUTER
     limit = design.BOTTOM_WINDOW_LIMIT
@@ -501,7 +589,10 @@ def bottom_limit(boxes):
         inside_window = box[0] >= -window_x and box[2] <= window_x and box[1] >= -window_y and box[3] <= window_y
         if not inside_window:
             over_ring = overlap(box, (-ring_x, -ring_y, ring_x, ring_y))
-            limit = min(limit, design.BOTTOM_RING_LIMIT if over_ring else design.BOTTOM_OUTER_LIMIT)
+            (nx0, nx1), (ny0, ny1) = design.FRAME_NOTCH
+            notched = box[0] >= nx0 and box[2] <= nx1 and box[1] >= ny0 and box[3] <= ny1
+            ring = design.BOTTOM_RING_LIMIT + (design.FRAME_NOTCH_DEPTH if notched else 0.0)
+            limit = min(limit, ring if over_ring else design.BOTTOM_OUTER_LIMIT)
     return limit
 
 
@@ -624,12 +715,19 @@ def export_geometry():
                                  max(c[0] for c in corners), max(c[1] for c in corners)],
                          "circle": pad.GetShape(pcbnew.F_Cu) == pcbnew.PAD_SHAPE_CIRCLE,
                          "centre": to_kit(pad.GetPosition()),
-                         "layers": (["F", "In1", "In2", "B"] if through else
+                         "layers": (list(LAYER_NAMES) if through else
                                     [name for name, present in (("F", on_top), ("B", on_bottom)) if present]),
                          "drill": pcbnew.ToMM(pad.GetDrillSize().x)})
     classes = {net: NET_CLASS_OF.get(net, "Default") for net in design.nets()}
+    keepouts = []
+    for zone in board.Zones():
+        if zone.GetIsRuleArea() and zone.GetDoNotAllowTracks():
+            outline = zone.Outline().Outline(0)
+            keepouts.append({"name": zone.GetZoneName(),
+                             "layers": [board.GetLayerName(layer).split(".")[0] for layer in zone.GetLayerSet().Seq()],
+                             "polygon": [to_kit(outline.CPoint(index)) for index in range(outline.PointCount())]})
     data = {"outline": board_outline(), "holes": [[x, y, design.HOLE_DIAMETER] for x, y in hole_centres()],
-            "pads": pads, "classes": classes, "rules": NET_CLASSES}
+            "pads": pads, "classes": classes, "rules": NET_CLASSES, "keepouts": keepouts}
     BUILD.mkdir(exist_ok=True)
     (BUILD / "geometry.json").write_text(json.dumps(data, indent=1))
     print(f"{len(pads)} pads exported")
@@ -646,7 +744,7 @@ def import_routes():
         segment.SetStart(to_kicad(*track["start"]))
         segment.SetEnd(to_kicad(*track["end"]))
         segment.SetWidth(pcbnew.FromMM(track["width"]))
-        segment.SetLayer({"F": pcbnew.F_Cu, "In1": pcbnew.In1_Cu, "In2": pcbnew.In2_Cu, "B": pcbnew.B_Cu}[track["layer"]])
+        segment.SetLayer(LAYER_NAMES[track["layer"]])
         segment.SetNet(board.FindNet(track["net"]))
         board.Add(segment)
     for via in routes["vias"]:
@@ -668,21 +766,74 @@ def import_routes():
 # ── After routing ─────────────────────────────────────────────────────────────────────────────────────
 # JLC: silkscreen text >= 1.0 mm high, 0.15 mm stroke, 0.15 mm from pads and the edge. The J3/J9 pinouts and the
 # board name live in the README and on the panel rail; there is no room for them next to the parts.
+# J1 and J2 read the same way (+ outboard); J4 is named from the Pi's side, so the Pi's TX wire goes on TX.
 SILK_LABELS = (
-    ("GND 6S+", 8.6, 15.4, 0), ("PI5V GND", -8.6, 15.4, 0), ("PI UART", -8.5, -19.6, 0),
-    ("FR", 19.0, 10.6, 0), ("BR", 19.0, -10.6, 0), ("FL", -19.0, 10.6, 0), ("BL", -19.0, -10.6, 0),
+    # J1 / J2 polarity beside the pads, + left and - right on both (J1's + is the knockout block below)
+    ("-", 12.36, -18.2, 0),
+    ("+", 4.41, 18.33, 0), ("-", 12.16, 18.34, 0),
+    # J4 (GH3, mouth forward) named from the Pi's side, left of the plug in pin order as seen from above
+    ("G RX TX", -7.1, 16.0, 0), ("PI UART", -7.1, 14.6, 0),
+    ("FR", 19.3, 10.6, 0), ("BR", 19.3, -10.6, 0), ("FL", -19.3, 10.6, 0), ("BL", -19.3, -10.6, 0),
 )
 
 
+# Pin-1 dots (x, y, radius): J4 pin 1 = Pi TX, beside the footprint's own pin-1 tick, clear of R7 below.
+PIN1_DOTS = ((2.3, 15.3, 0.15),)
+
+
+# Board ID on the underside (fab review 2026-12-07: R5 boards must be told from later revisions after depanelling).
+BOTTOM_SILK_LABELS = (("LPB R6 6L", 11.5, -19.2, 0),)
+# Q4 (John 2026-12-07): bold names on the pad row inboard of J1 / J2 (0.9 wide to fit between TP-free space and the
+# standoff hex), and a filled block beside J1 only (a knocked-out +) so the battery pads read differently at a glance.
+# (text, x, y, width, height, knockout)
+BOLD_SILK_LABELS = (
+    ("6S IN 25V", 8.47, -16.19, 0.9, 1.0, False),
+    ("PI 5V OUT", 8.35, 16.06, 0.9, 1.0, False),
+    ("+", 5.3, -18.25, 1.3, 1.3, True),
+)
+BOLD_SILK_THICKNESS = 0.25
+
+
 def add_silk(board):
+    """Top labels, the bottom board ID, and every footprint reference hidden (the assembly drawing names the parts;
+    J3's and J4's references sat on R8's silk and off the board)."""
+    for footprint in board.GetFootprints():
+        footprint.Reference().SetVisible(False)
+    for text, x, y, angle in BOTTOM_SILK_LABELS:
+        item = pcbnew.PCB_TEXT(board)
+        item.SetText(text)
+        item.SetPosition(to_kicad(x, y))
+        item.SetLayer(pcbnew.B_SilkS)
+        item.SetTextSize(pcbnew.VECTOR2I(pcbnew.FromMM(1.0), pcbnew.FromMM(1.0)))
+        item.SetTextThickness(pcbnew.FromMM(0.18))
+        item.SetMirrored(True)
+        board.Add(item)
     for text, x, y, angle in SILK_LABELS:
         item = pcbnew.PCB_TEXT(board)
         item.SetText(text)
         item.SetPosition(to_kicad(x, y))
         item.SetLayer(pcbnew.F_SilkS)
         item.SetTextSize(pcbnew.VECTOR2I(pcbnew.FromMM(1.0), pcbnew.FromMM(1.0)))
-        item.SetTextThickness(pcbnew.FromMM(0.15))
+        item.SetTextThickness(pcbnew.FromMM(0.18))     # JLC: >= 0.153 at 1 mm
         item.SetTextAngleDegrees(angle)
+        board.Add(item)
+    for x, y, radius in PIN1_DOTS:
+        dot = pcbnew.PCB_SHAPE(board)
+        dot.SetShape(pcbnew.SHAPE_T_CIRCLE)
+        dot.SetFilled(True)
+        dot.SetCenter(to_kicad(x, y))
+        dot.SetEnd(to_kicad(x + radius, y))
+        dot.SetWidth(0)
+        dot.SetLayer(pcbnew.F_SilkS)
+        board.Add(dot)
+    for text, x, y, width, height, knockout in BOLD_SILK_LABELS:
+        item = pcbnew.PCB_TEXT(board)
+        item.SetText(text)
+        item.SetPosition(to_kicad(x, y))
+        item.SetLayer(pcbnew.F_SilkS)
+        item.SetTextSize(pcbnew.VECTOR2I(pcbnew.FromMM(width), pcbnew.FromMM(height)))
+        item.SetTextThickness(pcbnew.FromMM(BOLD_SILK_THICKNESS))
+        item.SetIsKnockout(knockout)
         board.Add(item)
 
 

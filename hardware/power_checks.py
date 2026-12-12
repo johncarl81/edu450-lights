@@ -6,12 +6,14 @@
    and a max-flow from the source pads to the loads must carry every load's current. Parallel tracks and vias add up,
    so a single thin track or a lone via on the way shows up as a shortfall. The narrowest segment per layer and the
    vias of each net are listed.
-3. Ground plane: In1 carries no tracks and no zone but GND; its fill is one piece; under the U1, U2 and U5 exposed
-   pads the GND fill is a single unsplit region. In1 and the GND pours are rendered to build/ (make_fab.sh).
+4. Vias: no two holes closer than JLC's 0.2 mm (stacked duplicates).
+3. Ground planes: In1 and In4 each carry no tracks and no zone but GND; each fill is one piece; under the U1, U2 and
+   U5 exposed pads each GND fill is a single unsplit region. The planes and pours are rendered to build/ (make_fab.sh).
 
-Capacities (IPC-2221, which IPC-2152 replaced; IPC-2221's curves are the more conservative for outer layers):
-  I = k * dT^0.44 * A^0.725, A in square mils, dT = 20 C, k = 0.048 outer / 0.024 inner.
-  Copper: outer 1 oz (35 um, 1.378 mil), inner 0.5 oz (17.5 um, 0.689 mil), JLC's 4-layer default stack.
+Capacities: IPC-2152's finding that inner traces carry at least as much as outer ones of the same cross-section,
+with IPC-2221's external curve as the baseline for both: I = 0.048 * dT^0.44 * A^0.725, A in square mils, dT = 20 C.
+(IPC-2221's separate inner curve, k = 0.024, is superseded and would halve every inner-layer rating.)
+  Copper: outer 1 oz (35 um, 1.378 mil), inner 0.5 oz (17.5 um, 0.689 mil), JLC's 6-layer default stack.
   Via: the barrel's cross-section, pi * drill * 18 um wall (JLC's typical hole copper; an assumption), with the
   inner-layer k: about 0.95 A for a 0.3 mm drill, inside the common 0.5-1 A rule of thumb.
 
@@ -38,8 +40,12 @@ PLANE_REFS = (("U1", "31"), ("U2", "9"), ("U5", "57"))
 
 
 def trace_current(width_mm, outer=True):
+    """IPC-2152: an inner trace carries at least what an outer one of the same cross-section does (the planes
+    either side spread its heat); IPC-2221's external curve is used as the IPC-2152 baseline for both. Inner copper
+    is 0.5 oz, so an inner trace still needs twice the width. (IPC-2221's own inner curve, k = 0.024, is the
+    superseded, more conservative one.)"""
     area = (width_mm / MIL) * (OUTER_MIL if outer else INNER_MIL)
-    return (0.048 if outer else 0.024) * DELTA_T ** 0.44 * area ** 0.725
+    return 0.048 * DELTA_T ** 0.44 * area ** 0.725
 
 
 def via_current(drill_mm):
@@ -58,7 +64,7 @@ def width_for(current, outer=True):
 # ── 1. net-class audit ───────────────────────────────────────────────────────────────────────────────────────────────
 def audit():
     failures = []
-    print("\n1. Net-class audit (IPC-2221, 20 C rise, 1 oz outer)")
+    print("\n1. Net-class audit (IPC-2221 external curve, 20 C rise, 1 oz outer)")
     print(f"   {'net':12} {'A':>5}  {'class':10} {'width':>6}  {'needs':>6}  result")
     for net, current in sorted(design.CURRENTS.items(), key=lambda item: -item[1]):
         net_class = NET_CLASS_OF.get(net, "Default")
@@ -112,7 +118,7 @@ class Flow:
 def net_graph(board, net, pads):
     """Max-flow graph of one net's copper: track endpoints and junctions, vias (one node per layer, barrel edges in
     between), pads. Pads and vias touching a track's body join it at the nearest point."""
-    copper_layers = [pcbnew.F_Cu, pcbnew.In1_Cu, pcbnew.In2_Cu, pcbnew.B_Cu]
+    copper_layers = [pcbnew.F_Cu, pcbnew.In1_Cu, pcbnew.In2_Cu, pcbnew.In3_Cu, pcbnew.In4_Cu, pcbnew.B_Cu]
     items = [item for item in list(board.Tracks()) if item.GetNetname() == net]
     tracks = [item for item in items if item.GetClass() == "PCB_TRACK"]
     vias = [item for item in items if item.GetClass() == "PCB_VIA"]
@@ -120,9 +126,11 @@ def net_graph(board, net, pads):
     graph = Flow()
     junctions = defaultdict(list)                     # track index -> [(fraction along, node)]
 
-    def attach(point, layer, node):
+    def attach(point, layer, node, reach=0):
+        """Join node to every track on this layer whose copper overlaps a disc of radius `reach` at point (the
+        joining copper's own half-width: two tracks connect when their copper overlaps, not only on centrelines)."""
         for index, track in enumerate(tracks):
-            if track.GetLayer() != layer or not track.HitTest(point, 0):
+            if track.GetLayer() != layer or not track.HitTest(point, reach):
                 continue
             start, end = track.GetStart(), track.GetEnd()
             span = (end - start)
@@ -135,10 +143,10 @@ def net_graph(board, net, pads):
         junctions[index].append((1.0, ("end", track.GetLayer(), track.GetEnd().x, track.GetEnd().y)))
     for index, track in enumerate(tracks):          # endpoints landing on other tracks' bodies (T-junctions)
         for point in (track.GetStart(), track.GetEnd()):
-            attach(point, track.GetLayer(), ("end", track.GetLayer(), point.x, point.y))
+            attach(point, track.GetLayer(), ("end", track.GetLayer(), point.x, point.y), track.GetWidth() // 2)
     for number, via in enumerate(vias):
         for layer in copper_layers:
-            attach(via.GetPosition(), layer, ("via", number, layer))
+            attach(via.GetPosition(), layer, ("via", number, layer), via.GetWidth(pcbnew.F_Cu) // 2)
         capacity = via_current(pcbnew.ToMM(via.GetDrillValue()))
         for upper, lower in zip(copper_layers, copper_layers[1:]):
             graph.edge(("via", number, upper), ("via", number, lower), capacity)
@@ -174,9 +182,10 @@ def net_graph(board, net, pads):
 def paths(board):
     failures = []
     pads = [pad for footprint in board.GetFootprints() for pad in footprint.Pads()]
-    print("\n2. Current-capacity paths (max-flow over the copper; IPC-2221 20 C, via 18 um wall)")
+    print("\n2. Current-capacity paths (max-flow over the copper; IPC-2152 baseline 20 C, via 18 um wall)")
     print(f"   {'net':11} {'needs A':>7} {'carries A':>9}  narrowest per layer (mm, A)                         vias")
-    names = {pcbnew.F_Cu: "F", pcbnew.In1_Cu: "In1", pcbnew.In2_Cu: "In2", pcbnew.B_Cu: "B"}
+    names = {pcbnew.F_Cu: "F", pcbnew.In1_Cu: "In1", pcbnew.In2_Cu: "In2", pcbnew.In3_Cu: "In3", pcbnew.In4_Cu: "In4",
+             pcbnew.B_Cu: "B"}
     for net, sources, loads in design.POWER_PATHS:
         graph, tracks, vias = net_graph(board, net, pads)
         for ref, number in sources:
@@ -210,22 +219,29 @@ def paths(board):
 # ── 3. ground plane ──────────────────────────────────────────────────────────────────────────────────────────────────
 def ground_plane(board):
     failures = []
-    print("\n3. Ground plane (In1)")
-    foreign_tracks = [item for item in list(board.Tracks()) if item.GetClass() == "PCB_TRACK" and item.GetLayer() == pcbnew.In1_Cu]
+    for name, layer in (("In1", pcbnew.In1_Cu), ("In4", pcbnew.In4_Cu)):
+        failures += one_plane(board, name, layer)
+    return failures
+
+
+def one_plane(board, name, layer):
+    failures = []
+    print(f"\n3. Ground plane ({name})")
+    foreign_tracks = [item for item in list(board.Tracks()) if item.GetClass() == "PCB_TRACK" and item.GetLayer() == layer]
     if foreign_tracks:
-        failures.append(f"In1: {len(foreign_tracks)} tracks ({sorted({t.GetNetname() for t in foreign_tracks})})")
-    zones = [zone for zone in list(board.Zones()) if not zone.GetIsRuleArea() and zone.IsOnLayer(pcbnew.In1_Cu)]
+        failures.append(f"{name}: {len(foreign_tracks)} tracks ({sorted({t.GetNetname() for t in foreign_tracks})})")
+    zones = [zone for zone in list(board.Zones()) if not zone.GetIsRuleArea() and zone.IsOnLayer(layer)]
     foreign_zones = [zone for zone in zones if zone.GetNetname() != "GND"]
     if foreign_zones:
-        failures.append(f"In1: non-GND zones {[zone.GetNetname() for zone in foreign_zones]}")
+        failures.append(f"{name}: non-GND zones {[zone.GetNetname() for zone in foreign_zones]}")
     fill = pcbnew.SHAPE_POLY_SET()
     for zone in zones:
         if zone.GetNetname() == "GND":
-            fill.BooleanAdd(zone.GetFilledPolysList(pcbnew.In1_Cu))
-    print(f"   tracks on In1: {len(foreign_tracks)}; non-GND zones: {len(foreign_zones)}; "
+            fill.BooleanAdd(zone.GetFilledPolysList(layer))
+    print(f"   tracks on {name}: {len(foreign_tracks)}; non-GND zones: {len(foreign_zones)}; "
           f"GND fill pieces: {fill.OutlineCount()}")
     if fill.OutlineCount() != 1:
-        failures.append(f"In1: GND fill is in {fill.OutlineCount()} pieces")
+        failures.append(f"{name}: GND fill is in {fill.OutlineCount()} pieces")
     for ref, number in PLANE_REFS:
         footprint = board.FindFootprintByReference(ref)
         exposed = [pad for pad in footprint.Pads() if pad.GetNumber() == number]
@@ -243,14 +259,28 @@ def ground_plane(board):
         covered = under.Area() / window.Area() if window.Area() else 0
         print(f"   under {ref}'s exposed pad (+1 mm): {under.OutlineCount()} piece(s), {covered:.0%} copper")
         if under.OutlineCount() != 1:
-            failures.append(f"In1 under {ref}: GND split into {under.OutlineCount()} pieces")
+            failures.append(f"{name} under {ref}: GND split into {under.OutlineCount()} pieces")
+    return failures
+
+
+def stacked_vias(board):
+    """Two vias whose holes come closer than JLC's 0.2 mm hole-to-hole minimum (stacked duplicates included)."""
+    vias = [item for item in list(board.Tracks()) if item.GetClass() == "PCB_VIA"]
+    failures = []
+    for index, a in enumerate(vias):
+        for b in vias[index + 1:]:
+            gap = (a.GetPosition() - b.GetPosition()).EuclideanNorm() - (a.GetDrillValue() + b.GetDrillValue()) // 2
+            if gap < pcbnew.FromMM(0.2):
+                failures.append(f"vias {a.GetNetname()}/{b.GetNetname()} at ({pcbnew.ToMM(a.GetPosition().x) - 100:.2f}, "
+                                f"{100 - pcbnew.ToMM(a.GetPosition().y):.2f}): holes {pcbnew.ToMM(gap):.2f} mm apart")
+    print(f"\n4. Vias: {len(vias)}, holes closer than 0.2 mm: {len(failures)}")
     return failures
 
 
 def main():
     board = pcbnew.LoadBoard(str(BOARD_FILE))
     pcbnew.ZONE_FILLER(board).Fill(board.Zones())
-    failures = audit() + paths(board) + ground_plane(board)
+    failures = audit() + paths(board) + ground_plane(board) + stacked_vias(board)
     print()
     for failure in failures:
         print("FAIL  " + failure)

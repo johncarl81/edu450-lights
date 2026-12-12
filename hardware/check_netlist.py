@@ -31,8 +31,13 @@ def main(path):
     for name in sorted(set(expected) | set(nets)):
         if expected.get(name) != nets.get(name):
             problems.append(f"net {name}: design {expected.get(name)} vs netlist {nets.get(name)}")
+    board_refs = {part.ref for part in design.BOARD_PARTS}
+    for ref in sorted(set(footprints) - board_refs):
+        problems.append(f"{ref}: in the netlist but not in design.BOARD_PARTS (would never reach the board)")
     for part in design.BOARD_PARTS:
-        if footprints.get(part.ref) != part.footprint:
+        if part.ref not in footprints:
+            problems.append(f"{part.ref}: in design.BOARD_PARTS but not in the netlist")
+        elif footprints[part.ref] != part.footprint:
             problems.append(f"{part.ref}: footprint {footprints.get(part.ref)} vs design {part.footprint}")
     print("\n".join(problems) if problems else f"netlist matches design: {len(nets)} nets, {len(footprints)} parts")
     return 1 if problems else 0

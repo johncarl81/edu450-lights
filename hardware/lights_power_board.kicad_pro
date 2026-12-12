@@ -70,7 +70,16 @@
         }
       },
       "diff_pair_dimensions": [],
-      "drc_exclusions": [],
+      "drc_exclusions": [
+        [
+          "npth_inside_courtyard|101690000|114225000|27b5d18e-9157-4f2a-a7dd-da08a80af11e|3aa611d2-ed16-4477-850a-743b5205f1be",
+          ""
+        ],
+        [
+          "npth_inside_courtyard|95910000|114225000|23815ebb-4954-4d49-a948-8b24d98b86aa|3aa611d2-ed16-4477-850a-743b5205f1be",
+          ""
+        ]
+      ],
       "meta": {
         "version": 2
       },
@@ -306,8 +315,8 @@
         "schematic_color": "rgba(0, 0, 0, 0.000)",
         "track_width": 0.8,
         "tuning_profile": "",
-        "via_diameter": 0.8,
-        "via_drill": 0.4,
+        "via_diameter": 1.0,
+        "via_drill": 0.6,
         "wire_width": 6
       },
       {
@@ -344,8 +353,8 @@
         "schematic_color": "rgba(0, 0, 0, 0.000)",
         "track_width": 0.8,
         "tuning_profile": "",
-        "via_diameter": 0.8,
-        "via_drill": 0.4,
+        "via_diameter": 1.0,
+        "via_drill": 0.6,
         "wire_width": 6
       },
       {
@@ -423,6 +432,25 @@
         "via_diameter": 0.8,
         "via_drill": 0.4,
         "wire_width": 6
+      },
+      {
+        "bus_width": 12,
+        "clearance": 0.2,
+        "diff_pair_gap": 0.25,
+        "diff_pair_via_gap": 0.25,
+        "diff_pair_width": 0.2,
+        "line_style": 0,
+        "microvia_diameter": 0.3,
+        "microvia_drill": 0.1,
+        "name": "SwitchHigh",
+        "pcb_color": "rgba(0, 0, 0, 0.000)",
+        "priority": 0,
+        "schematic_color": "rgba(0, 0, 0, 0.000)",
+        "track_width": 2.0,
+        "tuning_profile": "",
+        "via_diameter": 0.8,
+        "via_drill": 0.4,
+        "wire_width": 6
       }
     ],
     "meta": {
@@ -456,7 +484,7 @@
         "pattern": "+5V_LED"
       },
       {
-        "netclass": "Switch",
+        "netclass": "SwitchHigh",
         "pattern": "SW1"
       },
       {

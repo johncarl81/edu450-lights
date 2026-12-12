@@ -84,10 +84,12 @@ JLC_CORRECTIONS = {
     "C51499": (270, (0.0, 0.0)),       # SOIC-8: as TSSOP
     "C2843335": (270, (0.0, 0.0)),     # USON-8 3 x 2: as TSSOP
     "C5446": (180, (0.0, 0.0)),        # SOT-23-3: JLC pin 1 bottom right
-    "C161691": (180, (0.0, 0.28)),     # GH BM03B vertical: JLC pin row on the other side, pin 1 right
+    "C7519": (270, (0.0, 0.0)),        # SOT-23-6 USBLC6: as TSSOP (fitted 2026-12-07, verify_jlc_cpl)
     "C495552": (0, (0.0, 0.20)),       # GH SM07B right angle: origin 0.2 mm toward the mouth
+    "C133065": (0, (0.0, 0.20)),
+    "C133065": (0, (0.0, 0.20)),       # GH SM06B right angle: as SM07B (same family; verify_jlc_cpl checks it)
+    "C514175": (0, (0.0, 0.20)),       # GH SM03B right angle: as SM06B/SM07B (verify_jlc_cpl checks it)
     "C5143397": (0, (0.0, 1.43)),      # USB4110: JLC origin (pad centre) 1.43 mm in from KiCad's
-    "C587930": (0, (0.0, 0.27)),       # CLIK-Mate 502494-0670: JLC origin 0.27 mm toward the mouth
 }
 
 
@@ -112,7 +114,8 @@ def write_jlc_cpl():
     """KiCad pos CSV (Ref,Val,Package,PosX,PosY,Rot,Side; y up) -> JLC CPL with JLC's rotations and origins."""
     source = FAB / "positions.csv"
     if not source.exists():
-        return 0
+        (FAB / "jlc_cpl.csv").unlink(missing_ok=True)     # never leave an old CPL behind
+        raise SystemExit("fab/positions.csv missing: run make_fab.sh (kicad-cli pcb export pos) first")
     assembled = {part.ref for part in design.PARTS if part.supplier == "JLC PCBA" and not part.dnp}
     count = 0
     with open(source) as handle, open(FAB / "jlc_cpl.csv", "w", newline="") as output:
@@ -126,9 +129,29 @@ def write_jlc_cpl():
     return count
 
 
+def check_bom_matches_cpl():
+    """Every designator in the JLC BOM is placed exactly once in the CPL, and nothing else is."""
+    with open(FAB / "jlc_bom.csv") as handle:
+        bom = [ref for row in csv.DictReader(handle) for ref in row["Designator"].split(",")]
+    with open(FAB / "jlc_cpl.csv") as handle:
+        cpl = [row["Designator"] for row in csv.DictReader(handle)]
+    problems = []
+    if len(set(bom)) != len(bom):
+        problems.append(f"BOM lists twice: {sorted({r for r in bom if bom.count(r) > 1})}")
+    if len(set(cpl)) != len(cpl):
+        problems.append(f"CPL places twice: {sorted({r for r in cpl if cpl.count(r) > 1})}")
+    if set(bom) - set(cpl):
+        problems.append(f"in the BOM, not placed: {sorted(set(bom) - set(cpl))}")
+    if set(cpl) - set(bom):
+        problems.append(f"placed, not in the BOM: {sorted(set(cpl) - set(bom))}")
+    if problems:
+        raise SystemExit("jlc_bom.csv / jlc_cpl.csv mismatch: " + "; ".join(problems))
+
+
 if __name__ == "__main__":
     FAB.mkdir(exist_ok=True)
     total = write_full_bom()
     write_jlc_bom()
     placed = write_jlc_cpl()
+    check_bom_matches_cpl()
     print(f"parts total ${total:.2f} per board; {placed} placements in jlc_cpl.csv")

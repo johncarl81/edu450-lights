@@ -3,6 +3,22 @@
 This board replaces the auxiliary jobs of the Hexsoon PDB, which the 6S rebuild removes. It mounts directly under the
 Velox V70A SE 4-in-1 ESC, on D-07's printed ESC mount (`hardware/esc_wiring/`, branch `esc-wiring-layout`).
 
+**Mounting orientation (John, 2026-12-06, final): this board is NOT turned; the ESC is turned 180 degrees** (its
+battery input and capacitor at the rear, with the capacitor moved on top of the ESC). The battery comes in from the
+rear, so J1 (6S in) is at the board's rear edge with J3 (Cube POWER2) and J9 (USB-C). The Pi 5 V and UART leads come
+from the front, so J2 and J4 are at the front edge with BOOTSEL. "Front", "rear", "left" and "right" in this README
+and in the kit coordinates are the airframe's (+Y forward). Each arm port drives the arm of the same name, and the
+silkscreen names it:
+
+| Port | Nets | Arm (silkscreen) |
+|---|---|---|
+| J5 | FR_CLK/FR_DAT, LED_DAT_FR (GP26) | **FR** |
+| J6 | FL_CLK/FL_DAT, LED_DAT_FL (GP27) | **FL** |
+| J7 | BL_CLK/BL_DAT, LED_DAT_BL (GP28) | **BL** |
+| J8 | BR_CLK/BR_DAT, LED_DAT_BR (GP29) | **BR** |
+
+(`design.ARM_POSITION`; the firmware and Pi arm mapping follow it, D-14 / D-15.)
+
 - **Arm lights.** An RP2040 drives the kit's ProfiLED arm modules (clock + data) through two 74AHCT125 buffers at 5 V.
   Each arm gets its own clock and data line.
 - **Pi supply.** 6S in, then an on-board 5 V / 5 A synchronous buck (TI LM76005) feeds the Pi 4, the logic and the arm
@@ -17,26 +33,13 @@ files, not the KiCad files. See "Rebuilding" below.
 
 | | |
 |---|---|
-| Outline | **44.4 × 41.0 mm**, the ESC's own outline, 1.5 mm corner chamfers. **No extension or tabs (R5)** |
+| Outline | **44.4 × 41.0 mm**, the ESC's own outline (John's choice, 2026-12-03), 1.5 mm corner chamfers, **no tabs or extension** (R5, 2026-12-06). J9's USB-C shell is flush with the rear edge |
 | Holes | 4 × Ø3.2 on the 30.5 × 30.5 stack pattern, centred on kit (0, 0) |
-| PCB | **4 layers**, 1.6 mm: F.Cu signals + GND pour, In1.Cu solid GND, In2.Cu signals + GND pour, B.Cu signals + GND pour |
-| Assembly | JLC PCBA on **both sides**, every part placed by JLC: **no hand-soldered parts**. You solder only the wire pairs to J1 (6S in, rear edge), J2 (Pi 5 V, front edge) and J4 (Pi UART, front edge). The Cube's POWER2 connects to J3 through a GH6 → CLIK-Mate adapter lead |
-| Parts | $18.15 per board at qty-10 prices (see BOM) |
+| PCB | **6 layers** (John, 2026-12-07), 1.6 mm JLC default stack: F.Cu signals + GND pour, In1.Cu solid GND, In2.Cu signals + power lanes + GND pour, In3.Cu signals + GND pour, In4.Cu solid GND, B.Cu signals + GND pour. ENIG, all vias epoxy filled and capped (JLC's default on 6 layers) |
+| Assembly | JLC PCBA on **both sides**, every part placed by JLC: **no hand-soldered parts**. John solders only the lead wires J1 (6S in, rear edge) and J2 (Pi 5 V, front edge), both on the top. The Cube's POWER2 lead plugs into J3, the Pi UART lead into J4 |
+| Parts | $18.08 per board at qty-10 prices (R6, see BOM) |
 
 ![stack-up](stackup.png)
-
-## R5 layout (current)
-
-The final placement has **no extension**: a plain 44.4 × 41 mm board under the 4-in-1 ESC, which is turned 180° so its
-battery leads come in at the rear.
-
-- **Rear edge:** J3 POWER2 (GH6) on top with the USB-C (J9) under it, both mouths rearward; J1 6S pads at the right,
-  beside the ESC's battery input.
-- **Front edge:** the J4 Pi UART pads in the centre, SW1 BOOTSEL at the left, the J2 Pi 5 V pads at the right.
-- **J1 and J2 are identical pads** (+ outboard, silk "− 6S +" and "− 5V +"). Don't swap them.
-
-Sections below that describe a rear tab or a rear extension, and their clearance checks, are from earlier layouts.
-They will be rewritten with the routed R5 board; the connector table is current.
 
 ## Decisions and why
 
@@ -69,19 +72,33 @@ The 11-30 plan read MAVLink from the Cube on GPS1/SERIAL3. GPS1 now carries the 
   - RP2040 QFN-56 (C2040) and a 2 MB W25Q16JVUXIQ QSPI flash (C2843335, the Pico's part).
   - 12 MHz ABM8-272-T3 crystal (C20625731) with 15 pF load caps and 1 kΩ on XOUT.
   - Internal core regulator: VREG_VIN from 3.3 V, VREG_VOUT 1.1 V to DVDD, 1 µF on each. 100 nF at every
-    IOVDD/DVDD pin, some on the underside where the pin rows are full.
+    IOVDD/DVDD pin, some on the underside where the pin rows are full. R6: C56 (100 nF) under pins 48/49, C57 at the
+    flash's VCC pin 8 with a GND via in its pad, C47 1 µF about 3.3 mm of copper from VREG_VIN pin 44, six GND vias
+    in the RP2040's EP, and C58 (100 nF) on RUN at its via, about 4 mm from pin 26 (no closer spot).
   - XC6206 3.3 V LDO (C5446) from +5V_MCU.
-  - USB-C (GCT USB4110-GF-A, C5143397, all-SMD: 4 large shell tabs, no through-hole legs) on the underside at the rear edge, under J3, 5.1 kΩ CC pull-downs, 22 Ω on D+/D− (guide: 27 Ω; 22 Ω is a JLC basic part and fine at full speed). D+/D− are short
+  - USB-C (GCT USB4110-GF-A, C5143397, all-SMD: 4 large shell tabs, no through-hole legs) on the underside at the rear edge, 5.1 kΩ CC pull-downs, 22 Ω on D+/D− (guide: 27 Ω; 22 Ω is a JLC basic part and fine at full speed). D+/D− are short
     (~8 mm) and not impedance-controlled, which is fine at USB full speed.
+  - **USB ESD (R6, John 2026-12-07):** a USBLC6-2SC6 (U8, C7519) on the underside between J9 and R29/R30, with VBUS
+    on its pin 5 and a GND via at its pin 2. Pins 4/6 are bonded inside to 1/3 and left open. D+/D− each pass
+    straight over its I/O pin.
   - VBUS reaches +5V_MCU through a B5819W, so USB alone powers the RP2040 for flashing; D3 still stops USB from
     back-feeding the board's +5 V.
-  - BOOTSEL: TS-1088 tactile switch (C720477) at the front edge, left (−8.5, 18.6). A backup: normal updates go over the
-    UART or USB without it.
+  - BOOTSEL: TS-1088 tactile switch (C720477) at the front edge, left of J4 (top side).
     RUN has a 10 kΩ pull-up; SWCLK, SWDIO and RUN have test pads (TP12–TP14) for SWD.
   - Status LED: WS2812C-2020 (C55109522) on GP16, fed from +5V_MCU through a Schottky (~4.3 V) so the 3.3 V data line
     clears its 0.7 × VDD input threshold.
-- **4 layers.** I tried 2 layers first, and it could not be routed. On 4 layers every ground pad drops a via into the
-  In1 plane, and In2 is a third routing layer. At this size JLC 4-layer costs a few dollars more than 2-layer.
+- **6 layers (John, 2026-12-07).** I tried 2 layers first, and it could not be routed. 4 layers got within 8 opens,
+  but the last ones (U5's east side, the rear band) only closed with long multi-via detours, and moving Q1 to the rear
+  left no 4-layer path for VBAT. So John chose 6 layers.
+  - Stack (JLC 1.6 mm default, `make_pcb.STACKUP`): F / 0.099 prepreg / In1 GND / 0.55 core / In2 / 0.116 prepreg /
+    In3 / 0.55 core / In4 GND / 0.099 prepreg / B. Copper is 1 oz outside and 0.5 oz inside.
+  - F and B sit 0.1 mm from a plane. The B-side converters now have In4 right above them (In2 was their nearest
+    layer before, 0.21 mm away). In2 and In3 are 0.12 mm apart and 0.55 mm from their planes, so their runs cross at
+    right angles, and sensitive nets stay on F or B.
+  - In2 keeps the power lanes. In3 carries signals only. In1 and In4 carry nothing but GND, and every GND via ties
+    all four GND layers together.
+  - Nothing on In2 or In3 runs under the converters' hot loops, and nothing on In3 runs under the FB1 / FB2
+    dividers (`emi_checks.py`).
 - **Clears D-07's 12-03 keep-outs.** The corners at (±22.2, ±20.5) are well inside the clip screw heads at (±26, …).
   |x| + |y| = 42.7 at the corners, under the 49 limit of the rear clip pedestals.
 
@@ -92,24 +109,28 @@ The 11-30 plan read MAVLink from the Cube on GPS1/SERIAL3. GPS1 now carries the 
 - So the arm modules don't need to be daisy-chained. If the kit modules turn out to be one chain, plug the chain into
   any one port and set the LED count (`N` command, below).
 - **33 Ω series resistors** sit at every buffer output.
-- **DNP pads** for a small cap to GND are at every connector, clock and data both (C10–C17, 0603, try 47–100 pF).
+- **Filter / ESD caps, fitted since R6** (John, 2026-12-07): 47 pF C0G to GND at every connector pin, clock and data
+  both (C10–C17; 0603, except C10 top and C14 bottom as 0402 where no 0603 fits). Each sits at its pin (branch
+  ≤ 3 mm; C10's is 4.05 mm, the nearest top spot). Edge rate: 33 Ω × 47 pF ≈ 1.6 ns, against a 2.5 µs bit at the
+  firmware's 400 kHz ProfiLED clock (50–500 kHz range), so the cap costs nothing in timing.
   The runs are about 250 mm long, beside the motor phase wires.
 
 ## Connectors and pinouts
 
-Directions are in the kit frame: +Y forward, +X right.
+Directions are in the board's own frame (kit coordinates: +Y toward J1/J2, +X right). In the airframe the board is
+not turned (see "Mounting orientation" above).
 
 | Ref | Where | Part | Pins |
 |---|---|---|---|
-| J1 | top, **rear edge, right**: GND pad (7.45, −18.25), 6S+ pad (10.55, −18.25) | 2 SMD wire pads, 2.2 × 2.6 mm, 3.1 mm pitch, silk **− 6S +**, 18 AWG | **+ outboard = 6S +** (`VBAT_IN`), − = GND. Beside the turned ESC's battery input. **Fuse the lead: an inline 5 A blade fuse right at the battery tap** (see Power → Protection); nothing on the board protects this lead. **Identical to J2: don't swap them** |
-| J2 | top, **front edge, right**: GND pad (7.45, 18.25), 5V pad (10.55, 18.25) | the same pads, silk **− 5V +** | **+ outboard = +5 V to the Pi**, − = GND. 3 A peak. Wire it with short 18 AWG to **both** Pi 5 V pins (2 and 4) and **both** GND pins (6 and 9): the 4.86 V worst case in "Output capacitance check" assumes ≈ 15 mΩ of lead. **Check polarity and voltage before connecting the Pi**: 5 V on the GPIO header bypasses the Pi's input protection. **Never power the Pi from its USB-C at the same time** |
-| J3 POWER2 | top, **rear edge**, (−1.2, −17.45), mouth rearward | JST-GH 6-pin right angle, SM06B-GHS-TB (C133065) | **1–2 = +5 V backup, 3 = NC, 4 = battery sense** (120k/10k + 100 nF, **1.94 V at 25.2 V**, 3.24 V at the TVS clamp), **5–6 = GND**: the Cube POWER2 order. A pin-for-pin GH6 → CLIK-Mate 6-pin lead (~120 mm) goes to the Cube ([docs/installation.md](../docs/installation.md#power2-adapter-lead)) |
-| J4 | top, **front edge, centre**: pads at x −2 / 0 / +2, y 18.5 | 3 SMD wire pads, 2 mm pitch, silk **TX RX G** (named from the Pi's side) | TX = Pi GPIO4 TXD3 (into the board), RX = Pi GPIO5 RXD3 (from the board), G = GND. 1 kΩ series on both lines. 26 AWG, dressed sideways under the ESC |
-| J5 | top, right edge (y +6.5), facing FR | JST-GH 7-pin right angle, SM07B-GHS-TB (C495552) | **1 +5 V, 2 CLK_IN, 3 DATA_IN, 4 CLK_OUT (NC), 5 DATA_OUT (NC), 6 NC, 7 GND**: the PDB-40A LED port order, see below |
-| J8 | top, right edge (y −6.5), facing BR | as J5 | as J5 |
-| J6 | top, left edge (y +6.5), facing FL | as J5 | as J5 |
-| J7 | top, left edge (y −6.5), facing BL | as J5 | as J5 |
-| J9 USB-C | **underside, rear edge, under J3**, (−1.2, −16.63), mouth rearward, 0.3 mm proud | GCT USB4110-GF-A (C5143397), all-SMD | For flashing. The printed ESC frame needs a 1.0 mm relief notch under it (x −8.5 … +6.0, y −21.5 … −11.5) |
+| J1 | top, **rear edge, right of centre** (pads at x 7.45 / 10.55, y −18.25) | 2 SMD wire pads, 2.2 × 2.6 mm, 3.1 mm pitch, **18 AWG** silicone. Bold silk **"6S IN 25V"** on the pad row, a filled block with a knocked-out **+** left of the + pad, **−** right of the GND pad (Q4, John 2026-12-07) | **+ = 6S** (`VBAT_IN`, inboard at x +7.45), − = GND outboard at x +10.55, next to the standoff (John, 2026-12-07: a stray strand there finds GND, not the battery). Tap from the PM02's battery side (XT90 → PM02 input), ahead of the PM02. **Fuse the lead: an inline 5 A blade fuse right at the tap** (see Power → Protection); nothing on the board protects this lead |
+| J2 | top, **front edge, right of centre** (pads at x 6.4 / 10.4, y +18.25) | as J1 but **4.0 mm pitch** (J1 is 3.1), so the two leads can't be swapped by eye; bold silk **"PI 5V OUT"**, plain **+** left and **−** right, no block. D9 (SMF6.0A TVS) sits just inboard | **+ = +5 V to the Pi** (inboard at x +6.4), − = GND outboard at x +10.4. 3 A peak. Wire it with short **18 AWG** to **both** Pi 5 V pins (2 and 4) and **both** GND pins (6 and 9): the 4.86 V worst case in "Output capacitance check" assumes ≈ 15 mΩ of lead. **Check polarity before plugging in**: 5 V on the GPIO header bypasses the Pi's input protection. **Never power the Pi from its USB-C at the same time** |
+| J3 POWER2 | **top, rear edge** (x −1.2), mouth facing rear | JST-GH 6-pin right angle, SM06B-GHS-TB (C133065) | **1–2 = +5 V backup, 3 = NC, 4 = battery sense** (120k/10k + 100 nF, **1.94 V at 25.2 V**, 3.24 V at the TVS clamp), **5–6 = GND**: the Cube POWER2 order. The Cube end is a CLIK-Mate: use a **GH6 → CLIK-Mate 6-pin lead**, pin for pin. 1 A per contact, two contacts each for +5 V and GND |
+| J4 Pi UART | **top, front edge, centre** (x 0), mouth facing forward (John, 2026-12-07) | JST-GH 3-pin right angle, SM03B-GHS-TB (C514175). Silk "PI UART" / "G RX TX": board order left to right seen from above, pin-1 mark by TX | **1 = Pi TX** (GPIO4 TXD3, header pin 7, into the board), **2 = Pi RX** (GPIO5 RXD3, header pin 29, from the board), **3 = GND** (header pin 30). Names are the Pi's. 1 kΩ series on both lines. John makes the GH3 → Dupont lead |
+| J5 | top, right edge (y +6.5); **FR arm** in the airframe | JST-GH 7-pin right angle, SM07B-GHS-TB (C495552) | **1 +5 V, 2 CLK_IN, 3 DATA_IN, 4 CLK_OUT (NC), 5 DATA_OUT (NC), 6 NC, 7 GND**: the PDB-40A LED port order, see below |
+| J8 | top, right edge (y −6.5); **BR arm** | as J5 | as J5 |
+| J6 | top, left edge (y +6.5); **FL arm** | as J5 | as J5 |
+| J7 | top, left edge (y −6.5); **BL arm** | as J5 | as J5 |
+| J9 USB-C | **bottom**, rear edge (x −1.2), under J3 | GCT USB4110-GF-A (C5143397), all-SMD | For flashing. Its two plastic locating pegs (Ø0.5) reach about 0.62 mm into the board from the underside (GCT's 2019-07-10 drawing, front view), about 1 mm short of J3's pads on the top. The two npth_inside_courtyard findings for them are DRC exclusions, set by `jlc_prepare.py`. Its shell is flush with the rear edge (the footprint's own PCB-edge mark; the review of 2026-12-07 found it 0.2 mm inside, so it moved), so a plug enters from behind with everything assembled. It can't stand proud: its peg holes are then at JLC's 0.2 mm minimum to J3's pins. **D-07's frame needs a 1.0 mm notch under it** (`design.FRAME_NOTCH`) |
 
 **Arm plug pinout (CubePilot/Hexsoon PDB-40A manual, the EDU-450 kit PDB).** Its LED port, counting pin 1 from the
 dot: 1 VCC, 2 CLK_IN, 3 DATA_IN, 4 CLK_OUT, 5 DATA_OUT, 6 NC, 7 GND. The manual's 5 V BEC (5.3 V, 3 A) feeds "Receiver,
@@ -118,7 +139,8 @@ Flight Controller, 5V LED", so the arm LEDs run on 5 V.
 - J5–J8 use exactly that order, so a **straight 1:1 JST-GH 7-pin cable** joins a board port and an arm plug.
 - Pins 4–5 (the module's chain outputs) and 6 are left open: this board drives each arm on its own clock and data.
 - The 74AHCT125 drives CLK_IN and DATA_IN at 5 V through the 33 Ω series resistors.
-- Pitch: assumed 1.25 mm (JST-GH, like the rest of the CubePilot kit). **John to confirm.**
+- Pitch: **1.25 mm JST-GH, confirmed** (John measured the plug on 2026-12-06: 7.43 mm across the end pins, 9.86 mm
+  housing).
 - Colours on the Hexsoon lead (from ArduPilot's "Hexsoon LEDs.lua"): white = GND, black = clock, brown = data.
 
 ### RP2040 pin map
@@ -131,7 +153,7 @@ U5 sits at 180°: its USB and QSPI pins face the rear (J9, U6), XIN/XOUT and SWD
 | 18 | GP15 | LED_CLK | PIO side-set, buffered once per arm |
 | 17 | GP14 | BKP_PG | LMR36520 power-good: the Cube's backup supply is up |
 | 2, 3 | GP0, GP1 | MCU_TX, MCU_RX | UART0 to the Pi's UART3 |
-| 6, 12, 11 | GP4, GP9, GP8 | SPARE_GP4/9/8 | test pads TP7–TP9 |
+| 6, 12, 11 | GP4, GP9, GP8 | SPARE_GP4/9/8 | test pads TP7–TP9 (TP7, TP9 bottom; TP8 top, east of U5 at x 9.9 / y -6.65) |
 | 27 | GP16 | STATUS_DIN | D6 WS2812C status LED: "board alive" heartbeat |
 | 24, 25, 26 | SWCLK, SWDIO, RUN | | test pads TP12–TP14 |
 
@@ -151,7 +173,7 @@ GPIO outputs have 10 kΩ pull-downs on clock and data. While the RP2040 boots or
 - **6S input** at 18 V (3.0 V/cell, worst case): main rail 20.6 W ÷ 0.9 ÷ 18 V ≈ 1.3 A, plus backup 5 W ÷ 0.88 ÷ 18 V ≈ 0.3 A.
   F1 is 3 A and F2 1 A (1206, 72 V).
 - **Losses** at the typical 1.5 A: about 0.7 W in U1 + L1 (TI quotes ~92 % at 24 → 5 V). The LM76005 is thermally
-  rated for 5 A at 85 °C ambient with good copper; this board has 4 layers of ground under it.
+  rated for 5 A at 85 °C ambient with good copper; this board has two GND planes (In1, In4) and GND pours on its other four layers.
 - **Protection** (in order):
   - **Inline 5 A blade fuse in the J1 lead, at the PM02 battery tap (off-board, John's choice 2026-12-06).** The tap
     comes straight off the battery, so without it a short in the lead or on the board's input side (Q1, D2, C1, C2, a
@@ -167,6 +189,12 @@ GPIO outputs have 10 kΩ pull-downs on clock and data. While the RP2040 boots or
     3.49 V at that clamp, briefly over the Cube's 3.3 V ADC range during a surge; its 9.2 kΩ source limits the pin
     current to tens of µA) and BATT2_VOLT_MULT 13.0 stay as they are.
   - The fuses.
+  - **D9, SMF6.0A TVS on +5V at J2** (Q3, John 2026-12-07): the Pi lead is the board's longest exposed 5 V copper.
+    6.0 V standoff, above the rail's 5.27 V worst case (a 5.0 V part would sit in its leakage knee at 5.13 V),
+    6.67 V minimum breakdown, 10.3 V clamp at 21.7 A. SOD-123FL, JLC preferred extended C19077499; cathode under
+    J2's + pad, anode on a GND via under its GND pad. R6 adds the USB ESD clamp U8 and fits the arm-line caps
+    C10–C17 (no TVS arrays on the arm ports this spin).
+  - **C55, 1 µF on VBUS** between J9's VBUS pins (bottom): a basic-part bypass for the USB hot-plug.
   - The electrolytic input cap was dropped for space. Input bulk is three 10 µF 50 V ceramics plus each regulator's
     own input caps. The TVS clamps any hot-plug ringing.
 - **LM76005** (SNVSBK5A, Table 8-1 and §8.2.2):
@@ -223,8 +251,9 @@ GPIO outputs have 10 kΩ pull-downs on clock and data. While the RP2040 boots or
     - Cube rail: capacitors OK. **R25 changed 24.9 k → 24.3 k, then to 24 k (basic C23352, 2026-12-06)**, so the
       takeover dip at the low reference tolerance stays above 4.9 V, now even with resistor tolerance.
     - Still confirm both on the bench: ripple, plus a 0.5 → 3 A step on +5V and a 0 → 1 A step on +5V_CUBE.
-- **LED current measurement:** read the voltage between TP2 (+5V) and TP11 (+5V_LED_SW) across R26. It is
-  **50 mV per amp**, so no jumper has to come off.
+- **LED current measurement:** read the R26 drop between TP2 (+5V, bottom, front, x 6.0 / y 14.3) and TP11
+  (+5V_LED_SW, bottom, beside F3's input and TP3 at x -8.8 / y -10.9) with two separate probes. It is
+  **50 mV per amp**, so no jumper has to come off. TP11 left its spot over TP2 in R5: no route reached it there.
 
 ## Stack and clearances
 
@@ -238,7 +267,6 @@ D-07's numbers, in kit Z (D-07's model still has M3 × 15; this board uses M3 ×
 | Tallest top part under the ESC | arm-port GH sockets 4.25 mm, USB-C 3.31 mm → −29.93 |
 | ESC underside (**M3 × 8** standoffs + 2 mm grommets; was M3 × 15) | −24.18 (7.0 mm lower than before) |
 | ESC top of parts | −18.18 (16.4 mm under the top plate) |
-| J4 vertical GH with its plug (rear tab, beside the ESC) | about −20.2, outside the ESC's outline |
 
 - **Stack (John, 2026-12-05): M3 × 8 M-F standoffs + the 2 mm grommets**, 10.0 mm from this board's top to the ESC's
   underside.
@@ -247,22 +275,17 @@ D-07's numbers, in kit Z (D-07's model still has M3 × 15; this board uses M3 ×
   - The phase-wire solder joints are on the ESC's top face, so they don't eat into this gap.
   - Fasteners: 4 × M3 × 8 M-F hex standoffs (5.5 mm AF), their male thread through the board into D-07's inserts;
     the ESC on its grommets with M3 × 8 screws into the standoffs, as before.
-- **Rear extension (2026-12-06, John: one solid piece "so it's a rectangle").** x −12.6…+12.6, 9.4 mm deep, behind the
-  ESC's rear edge. It replaces the two tab pieces and their USB notch. Checked against D-07's model at M3 × 8:
-  - Clearance to the BL/BR MT60 clips: 2.2 mm at board level, 2.8 mm for 4.5 mm parts on top.
-  - A full-width (±22.2) or ±15 extension runs into the clips (0.0 mm).
-  - USB-C (J9) now sits at the extension's rear edge, mouth 0.5 mm over it. The plug path behind it is clear,
-    3.6 mm from the clips. BOOTSEL (SW1) and D5/R6 are on its right, J4 on its left, and J3 (POWER2) is on the underside below it.
-  - J4's plug zone runs 0.7 mm beside the ESC board edge, outside its outline.
-  - **Why:** at M3 × 8 the ESC's low-ESR capacitor (D-07: Ø12.5 × 25, lying fore-aft just ahead of and below the
-    power edge) sits level with this board's front edge, so the front can't take a connector. The old J3 position
-    clashed with it, and so would anything else plugged in there. Raising the can instead runs it into the PM02 → ESC
-    10 AWG leads.
-  - **Checked against D-07's model** (scratch copy of `esc_wiring.py` at M3 × 8): the tab is 1.6 mm from clip_BL
-    and 2.2 from clip_BR, and sits on the boss flats like the rest of the board. J4's plug clears the BL clip by
-    2.4 mm and the ESC board edge by about 0.6 mm (courtyard to edge). The USB-C plug path is clear.
-  - **LED leads:** D-07's drawn BL/BR LED leads (GH on the clip → J7/J8) pass within a millimetre of the J4 plug and
-    the POWER2 lead. They are flexible leads: dress them outboard of the tab.
+- **Plain outline (R5, 2026-12-06, John: "let's get rid of that tab").** The board is the ESC's own 44.4 × 41 outline;
+  nothing reaches the MT60 clips. J9's USB-C shell is flush with the rear edge.
+  - **Rear edge:** J3 (POWER2, GH6 on the top, under the ESC's outline, 4.25 mm tall) and J9 (USB-C, on the underside
+    directly below J3), both mouths rearward at x −1.2; J1's 6S pads to their right, facing the battery lead.
+  - **Front edge:** J2's Pi 5 V pads, J4's Pi UART GH3 in the centre (mouth forward) and BOOTSEL (SW1) on the left.
+  - **VBAT_IN** (J1 to Q1's drains, unfused on the board) runs on In2, 1.6 mm wide, down the right half clear of
+    both converters' In2 keep-outs: three 0.8/0.4 vias at J1, three 0.6/0.3 at Q1 (review 2026-12-07, E-S1). The
+    input TVS (D2) stays with Q1, about 35 mm of copper from J1: the battery lead's own inductance dominates.
+  - **D-07 frame notch (needed):** J9 is 3.31 mm tall on the underside, and the frame top is only 3.0 mm under the
+    board. Drop the frame by **1.0 mm** over `design.FRAME_NOTCH` (kit x −8.5…+6.0, y −21.5…−11.5, open past the rear
+    edge). `make_pcb.py`'s underside height check already counts it.
 - **Phase wires at M3 × 8** (D-07's script): tightest bend R13.2, was R14.5; the limit is 10. Longest strand 26.6 mm,
   so the 46 mm cut length still works.
 - **Underside parts:**
@@ -276,45 +299,147 @@ D-07's numbers, in kit Z (D-07's model still has M3 × 15; this board uses M3 ×
   - Nothing on the top face dissipates more than about 0.1 W.
 - **Access with the stack assembled:**
   - The arm ports (side edges) are reachable between the arm roots.
-  - **J4 (Pi UART)** plugs in from above on the rear tab, beside the ESC.
-  - **USB-C** (RP2040 flashing) plugs in from the rear through the tab's notch, at Z ≈ −31.4, between the BL and BR
-    arm roots.
-  - **J3 (POWER2)** plugs in from the rear, under the extension, outside the ESC's outline.
-  - **J1 and J2 are soldered wires, at board edges so they can be done after assembly.**
-    - J1/J2 are at the front edge. Their pads run 0.5–3.9 mm in from the edge, under the ESC's outline, with 10 mm of
-      clearance under it, outside the capacitor's shadow (|x| > 6.2). A fine conical tip reaches them from the front
-      at a low angle with the ESC fitted. Soldering them before the ESC goes on is easier, but not required.
-    - The POWER2 lead unplugs at either end. A CLIK-Mate has a friction lock: grip the housing sides, not the
-      wires. At J3 there is about 1.4 mm under the plug.
-- **D-07 mount changes needed:** none. The board sits on the same four bosses; the tab overhangs past the rear boss
-  flats.
+  - **J3 (POWER2)** and **USB-C** (RP2040 flashing) plug in from the rear edge, J3 above the board and J9 below it,
+    between the two rear arm roots (BL/BR). Neither needs the ESC off.
+  - **J1 and J2 are soldered wires, on the top at the board edges. Solder both before the ESC goes on**
+    (review 2026-12-07): under the ESC there is no room for the iron, and J1/J2's GND pads sink heat into four
+    planes. Use a 2.4 mm or larger chisel tip at 380 °C or more; the pads come pre-tinned (they get stencil paste).
+    Wire: **18 AWG silicone**.
+    - J4 (Pi UART) is a GH3 plug at the front edge, mouth forward, under the ESC's outline: plug its lead in before the ESC goes on, or from the front with the stack assembled.
+    - The POWER2 lead is a GH6 → CLIK-Mate adapter lead: the GH end latches, so press the latch to unplug at J3.
+- **D-07 mount changes needed:** one, the 1.0 mm frame notch under J9 (above). The board sits on the same four bosses.
 
-## Pi → board protocol, firmware and simulation
+## Pi → board protocol (renderer firmware)
 
-The firmware is a renderer only: it draws what the Pi last sent over J4 and decides nothing. The protocol is in
-[`docs/protocol.md`](../docs/protocol.md). The firmware, its simulator and the tests that check them end to end are
-in [`firmware/`](../firmware/README.md) and [`sim/`](../sim/); building and flashing are in
-[`docs/flashing.md`](../docs/flashing.md), and first power-on in [`docs/bring-up.md`](../docs/bring-up.md).
+The firmware is a renderer only. It parses commands and draws them on the ProfiLED arms. It has no watchdog, no
+vehicle logic and no state machine beyond the current pattern. All vehicle meaning (navigation colours, arming,
+failsafe, battery) lives in `cube-status-led` on the Pi.
+
+**Link:**
+
+- `/dev/ttyAMA3` (`dtoverlay=uart3`: GPIO4 TX, GPIO5 RX), 115200 8N1.
+- ASCII lines ending in `\n`, at most 250 characters including the checksum.
+- **Checksum:**
+  - Every line ends in `*HH`, NMEA style: the XOR of all the line's bytes before the `*`, as two hex digits.
+  - The firmware rejects lines without one.
+  - For typing at the board on the bench, build with `-DALLOW_LINES_WITHOUT_CHECKSUM=1`.
+- Several commands can share a line separated by `;`, and they take effect in the same frame.
+- **A line is atomic:** if any command on it fails, none of it applies.
+- **Every non-blank line gets one reply:**
+  - `OK`
+  - `ERR <code> <reason>`, with the codes:
+    - 1 unknown command
+    - 2 bad target
+    - 3 bad colour
+    - 4 bad number
+    - 5 wrong argument count
+    - 6 line too long
+    - 7 bad character
+    - 8 bad checksum
+    - 9 missing checksum
+
+**Targets:**
+
+- `ALL`, an arm (`FR`, `FL`, `BL`, `BR`), or one LED (`FR0`, `FR1`, … counted from the arm root outward).
+- Colours are `RRGGBB` hex.
+- A new command on a target replaces whatever pattern that LED had.
+- **Patterns run on the board's own clock,** not from when the command arrived: blink, breathe and chase phases
+  come from the board's uptime. Resending a scene is therefore idempotent and does not restart its blinks.
+
+| Command | Meaning | Example |
+|---|---|---|
+| `C <target> <rgb>` | steady colour | `C FL FF0000` |
+| `K <target> <rgb> <on_ms> <off_ms> [phase_ms] [bg_rgb]` | blink; shows `bg_rgb` (default off) between flashes, so a strobe can sit on an orientation colour | `K BL1 FFFFFF 40 1960 0 FF0000` |
+| `F <target> <rgb> <period_ms> [min_pct]` | breathe / fade | `F ALL 0000FF 2000 10` |
+| `R <target> <rgb> <step_ms> [width]` | chase; on `ALL` it rotates FR → BR → BL → FL | `R ALL 00FF00 120 1` |
+| `X <target>` | off | `X ALL` |
+| `L <0-100>` | global brightness, % (default 30) | `L 40` |
+| `N <arm> <count>` | LEDs per arm (default 2). `N FR 8` with the others 0 = one daisy chain on the FR port | `N FR 2` |
+| `CLK <kHz>` | ProfiLED clock, 50–500 kHz (default 400) | `CLK 250` |
+| `?` | status: `OK fw=1 L=30 clk=400 pg=1 up=1234` (`pg` = Cube backup supply good) | `?` |
+
+**Boot state:**
+
+- **Arms:** off.
+- **Status LED (GP16):** breathes dim blue until the first accepted line, then blinks dim green once a second. It
+  flashes white on each accepted line and red on each rejected one.
+- **Why:** lit arms before the Pi is up would look like "ready" nav lights. Dark arms plus a heartbeat says "board
+  alive, no orders".
+
+**Frame timing:** 25 bits per LED (start bit, then blue, red and green MSB first). Two blank LED frames end each
+update. That is the ArduPilot `RCOutput` ProfiLED encoding the 11-30 plan used.
+
+- At 400 kHz, two LEDs per arm take about 0.25 ms.
+- Refresh rate: 100 Hz while animating, and once a second when static, so a glitch can't stick.
+- Keep the clock ≤ 500 kHz: about 250 mm of unshielded lead runs beside the phase wires.
+
+**From a Pi shell:**
+
+```
+stty -F /dev/ttyAMA3 115200 raw -echo
+cat /dev/ttyAMA3 &                                    # replies
+lights() {                                            # appends the *HH checksum
+  local line="$1" checksum=0 i
+  for ((i = 0; i < ${#line}; i++)); do checksum=$((checksum ^ $(printf '%d' "'${line:i:1}"))); done
+  printf '%s*%02X\n' "${line}" "${checksum}" > /dev/ttyAMA3
+}
+lights "L 40;C FL FF0000;C BL FF0000;C FR 00FF00;C BR 00FF00"
+lights "K ALL FFFFFF 40 1960"                         # anti-collision strobe
+lights "?"
+```
+
+**What the Pi side sends** (`cube-status-led`, replacing today's N/B/E at 9600 baud):
+
+| When | Send |
+|---|---|
+| start-up, and every 2 s as a full refresh, which is idempotent and recovers a board reset | `L <brightness>` and the complete current scene, one line with its checksum |
+| state change (arming, failsafe, battery low/critical, link lost, e-stop) | the new scene, one line, immediately |
+| nothing else | the board needs no keep-alive |
+
+**Scenes** are decided by the Pi (`src/arm_lights.py`; full table in `firmware/README.md`):
+
+- **Root LEDs (0)** always carry the orientation colours.
+- **Outer LEDs (1)** carry the status, each as a `K` over its own orientation colour.
+
+| State | Scene |
+|---|---|
+| armed, pilot flying | outer LEDs strobe white 40/1960 |
+| armed, computer flying (GUIDED, AUTO) | outer LEDs strobe cyan 40/960 |
+| returning / landing | outer LEDs blink white 250/250 |
+| battery low | outer LEDs blink amber 500/500 |
+| armed, GPS/EKF bad | outer LEDs blink yellow 100/400 |
+| failsafe | `K ALL FF0000 100 100` |
+| e-stop | `C ALL FF0000` |
+| disarmed and ready / not ready | orientation colours steady / breathing |
+| Pi up, no Cube heartbeat | `F ALL FF00FF 2000 10` |
+
+## Firmware and simulation
+
+The renderer firmware, the Pi side and the simulator that checks them end to end are in
+[`firmware/`](../lights_firmware/README.md). It covers building and flashing (BOOTSEL + UF2) and
+running the simulator and tests.
 
 ## BOM and cost
 
 `bom_full.csv` lists every line with its MPN, LCSC number and qty-10 price. LCSC numbers were checked against JLC's
 catalogue (jlcparts snapshot, 2026-12-03). `fab/jlc_bom.csv` and `fab/jlc_cpl.csv` are the JLC PCBA upload files.
 
-- **Parts: $18.15 per board** (2026-12-06; was $16.34 before the USB-C/CLIK-Mate swap) (full PnP, 2026-12-05). The previous board was $17.51, of which $5.00 was the
+- **Parts: $18.08 per board** (R6 with U8, C10–C17 and C56–C58, 2026-12-07; $17.51 for R5 with D9 and C55, $18.15 on 2026-12-06, $16.34 before the USB-C/CLIK-Mate swap) (full PnP, 2026-12-05). The previous board was $17.51, of which $5.00 was the
   hand-soldered RP2040-Zero. The on-board RP2040 circuit costs about $3.90.
   - The two TI regulators are $4.69 together.
 - **JLC fees on top, for one order of 5 boards (estimates, check at checkout):**
-  - 4-layer PCB, 44 × 41 plus the rear tab: about $8–15.
+  - 6-layer PCB, 44.4 × 41, ENIG, epoxy-filled vias: price not yet checked; get it at checkout (it was $8–15 on
+    4 layers).
   - Assembly setup on 2 sides: about $16.
-  - Extended-part loading: $3 for each of 22 extended part types, about $66 (ORDER.md §5; was 25 before the
-    2026-12-06 basic-part pass). The on-board RP2040 adds **5 types, $15 per order**
+  - Extended-part loading: $3 for each of 24 extended part types, about $72 (ORDER.md §5; was 25 before the
+    2026-12-06 basic-part pass; R6 adds J4's GH3 C514175 and U8's USBLC6 C7519; D9 and possibly U8 are JLC
+    "preferred", whose fee may be waived at checkout). The on-board RP2040 adds **5 types, $15 per order**
     against the RP2040-Zero board: RP2040, W25Q16JVUXIQ, ABM8-272-T3, USB4110-GF-A and WS2812C-2020. The TI
     SN74AHCT125PWR replaces the Diodes part, which had only 79 in stock; both are extended.
   - Stencil.
   - Roughly **$115–135 for 5 assembled boards**, before shipping. No hand-soldered parts; John solders only the
     J1/J2 lead wires.
-- **Not fitted:** C10–C17 (filter caps).
+- **Not fitted:** none (C10–C17 are fitted since R6). J1/J2 are wire pads.
 - **Gone with the redesign:** the Pololu D24V50F5 ($32.95) and D24V22F5 ($26.95), and their sockets.
 
 ## Fab outputs and rebuilding
@@ -330,7 +455,7 @@ kicad-cli sch export netlist --format kicadsexpr -o /tmp/x.net lights_power_boar
 python3 check_netlist.py /tmp/x.net            # "netlist matches design: 52 nets, 98 parts"
 $K make_pcb.py place                           # board, placement checks (+ auto-placement of small parts)
 $K make_pcb.py geometry                        # pads for the router
-uv run --no-project --with numpy --with scipy python route.py   # 4-layer grid router -> build/routes.json
+uv run --no-project --with numpy --with scipy python route.py   # grid router (F, In2, In3, B) -> build/routes.json
 $K make_pcb.py import                          # tracks, vias, silk, zone fill
 kicad-cli pcb drc --severity-error lights_power_board.kicad_pcb
 kicad-cli pcb export gerbers / drill / pos ... -> fab/   (see make_fab.sh)
@@ -367,10 +492,9 @@ uv run --no-project --python 3.11 --with "bpy==4.2.*" python render_stack.py <d0
     JLC's rules (`jlc_prepare.py`).
   - KiCad DRC: 0 errors, 0 unconnected, 0 schematic parity. The remaining warnings are the schematic's "/NET" naming
     and the DNP caps' BOM flag.
-  - Fab, single board: `fab/gerbers.zip`, `fab/jlc_bom.csv`, `fab/jlc_cpl.csv` (105 placements).
+  - Fab, single board: `fab/gerbers.zip`, `fab/jlc_bom.csv`, `fab/jlc_cpl.csv` (107 placements).
   - Fab, panel: `PANEL=1 ./make_fab.sh` (KiKit) writes `fab_panel/`. Not generated yet: D-11's session may not run
     KiKit on the board.
-  - **DO NOT ORDER: the board is being re-routed and `fab/` is stale** (see the banner in ORDER.md).
   - **Ordering: see ORDER.md** for JLC, or ORDER_PCBWAY.md for PCBWay turnkey from 1 board (JLC: Standard PCBA, both sides, epoxy-filled vias, ENIG, JLC placement corrections, parts to re-check in the preview).
   - Renders: `docs/renders/lights_board_{pcb_top,pcb_bottom,stack_three_quarter,stack_side,top_no_esc,
     underside}.png`.
@@ -379,8 +503,7 @@ uv run --no-project --python 3.11 --with "bpy==4.2.*" python render_stack.py <d0
 
 **Measurements John owes:**
 
-1. **Arm LED connector pitch:** 7-pin, pinout from the PDB-40A manual (see "Arm plug pinout"); 1.25 mm JST-GH is
-   assumed. Confirm on the real plug before ordering.
+1. (Done 2026-12-06: the arm LED plug is a 7-pin 1.25 mm JST-GH; John measured 7.43 mm across the end pins.)
 2. **How the 4 arm modules chain:** does each arm module have data/clock out, and does the kit run one chain through
    all four? The board drives each arm separately, which works either way.
 3. **LED supply voltage** at an arm connector on the old PDB: 5 V assumed. Also what the modules do at 5 V logic. John
@@ -389,16 +512,22 @@ uv run --no-project --python 3.11 --with "bpy==4.2.*" python render_stack.py <d0
 5. **Velox V70A SE:** parts on its bottom face (height), and which edge has the power pads (D-07's MEASURE).
 6. (Gone: the RP2040-Zero is no longer used.)
 
+**Before the first flight (review 2026-12-07, E-S12):** the board's GND reaches the battery negative three ways:
+through J1, through J3 → Cube POWER2 → PM02, and through J2 → Pi → Cube. Tap J1's negative at the same node as the
+PM02's battery negative, on the battery side of any current shunt. If the PM02 senses on the low side, a J1 tap
+elsewhere sends the Cube's and the Pi's return current through this board's ground and GH6 pins 5–6, and the board's
+own draw bypasses the sensor. Check the PM02's sense topology first.
+
 **To verify before ordering:**
 
 - LM76005 output ripple and load-step with the 4 × 47 µF X5R. Add a fifth 1210, or use 1210 X7R, if needed.
 - AO4485 gate clamp: 12 V zener against the 20 V Vgs maximum, ~13 V on the gate at 25.2 V.
 - JLC rotation offsets in `jlc_cpl.csv`: check the placement preview.
-- Silk labels next to J1, J2, J4 and the arm ports.
+- Silk labels next to J1 ("6S IN 25V", block +, −), J2 ("PI 5V OUT", +, −), J4 ("PI UART", "G RX TX" in board order, pin-1 mark by TX) and the arm ports.
 - **ESC cap to the chin (D-07's model at M3 × 8): 2.7 mm.** The Ø12.5 × 25 low-ESR can now hangs 7 mm lower; check it
   against the printed chin on the airframe.
 - **ESC underside parts** (item 5) now decide the air gap under the ESC: about 3.5 mm if they are 2 mm tall.
-- Dress the BL/BR arm LED leads outboard of the rear tab (J4 plug, POWER2 lead).
+- D-07: cut the 1.0 mm frame notch under J9 (`design.FRAME_NOTCH`).
 - **D-07's MT60 clip GH seat** (branch esc-wiring-layout, `GH_MATED = (10.5, 4.6, 12.0)`) was sized for a 6-pin plug.
   A 7-pin GH plug is 1.25 mm wider: `GH_MATED[0] = 11.75`, so the seat becomes 11.75 + 2 × 0.25 fit + 2 × 1.5 wall =
   **15.25 mm wide** (was 14.0). Not changed here; that branch is D-07's.

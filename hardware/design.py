@@ -20,30 +20,21 @@ from dataclasses import dataclass, field
 BOARD_X = (-22.2, 22.2)                # the ESC's own outline, 44.4 x 41.0 (John, 2026-12-03: a coherent stack)
 BOARD_Y = (-20.5, 20.5)
 CORNER_CHAMFER = 1.5                   # 45-degree corner cuts
-# One solid rear extension beyond the ESC's outline (John, 2026-12-06: "so it's a rectangle"), as wide as the BL/BR
-# MT60 clips allow: x +-12.6 keeps 2.2 mm to them (a full-width one hits them). It carries the USB-C at its rear
-# edge, BOOTSEL and J4 (Pi UART, beside the ESC) on top, and J3 (Cube POWER2 CLIK-Mate) underneath.
-REAR_EXTENSION = (-12.6, 12.6)
-REAR_TAB_DEPTH = 9.4
-EXTENSION_CORNER_RADIUS = 0.8
+# R5 (John, 2026-12-06: "let's get rid of that tab"): the ESC's own outline and nothing else. Every connector and wire
+# pad is on top except J9 (USB-C), which sits under J3 at the rear edge, shell flush with it (the 2026-12-07
+# review: 0.3 mm proud would put J9's peg holes inside JLC's 0.2 mm to J3's pins).
+# D-07's printed ESC-mount frame needs one relief notch for it: the frame top is 3.0 mm under the board and J9 is
+# 3.31 mm tall, so the frame drops by FRAME_NOTCH_DEPTH over FRAME_NOTCH (kit x, y; open past the rear edge), which
+# leaves J9 the same 0.5 mm margin as every other part over the ring (BOTTOM_RING_LIMIT + 1.0 = 3.5 mm).
+FRAME_NOTCH = ((-8.5, 6.0), (-21.5, -11.5))
+FRAME_NOTCH_DEPTH = 1.0
 
 
 def board_outline():
-    """Kit-frame outline polygon, counter-clockwise from the rear-left chamfer (arcs as short segments)."""
-    import math
+    """Kit-frame outline polygon, counter-clockwise from the rear-left chamfer."""
     (x0, x1), (y0, y1), c = BOARD_X, BOARD_Y, CORNER_CHAMFER
-    ex0, ex1 = REAR_EXTENSION
-    bottom, r = y0 - REAR_TAB_DEPTH, EXTENSION_CORNER_RADIUS
-
-    def arc(cx, cy, start, stop):
-        return [(cx + r * math.cos(math.radians(a)), cy + r * math.sin(math.radians(a)))
-                for a in [start + (stop - start) * k / 6 for k in range(7)]]
-
-    rear = [(x0 + c, y0), (ex0, y0)]
-    rear += arc(ex0 + r, bottom + r, 180, 270)
-    rear += arc(ex1 - r, bottom + r, 270, 360)
-    rear += [(ex1, y0)]
-    return rear + [(x1 - c, y0), (x1, y0 + c), (x1, y1 - c), (x1 - c, y1), (x0 + c, y1), (x0, y1 - c), (x0, y0 + c)]
+    return [(x0 + c, y0), (x1 - c, y0), (x1, y0 + c), (x1, y1 - c), (x1 - c, y1), (x0 + c, y1), (x0, y1 - c),
+            (x0, y0 + c)]
 
 
 def point_in_outline(x, y, slack=0.0):
@@ -112,6 +103,8 @@ class Part:
 
 
 ARMS = ("FR", "FL", "BL", "BR")
+# Each arm port's physical arm: the board is mounted unturned (only the ESC is turned 180 degrees), so port = arm.
+ARM_POSITION = {"J5": "FR", "J6": "FL", "J7": "BL", "J8": "BR"}
 
 # RP2040 GPIO use. LED data on GP26..GP29: consecutive, so one PIO state machine can shift all four arms with
 # "out pins, 4" and the shared clock as side-set on GP15. Same assignments as the RP2040-Zero version.
@@ -172,6 +165,9 @@ C_1U = ("1u 50V", "CL10A105KB8NNNC", "Samsung", "C15849", 0.0152, "0603", 0.9)  
 C_47P = ("47p C0G", "CL10C470JB8NNNC", "Samsung", "C1671", 0.0064, "0603", 0.9)
 C_100N_0402 = ("100n", "CL05B104KO5NNNC", "Samsung", "C1525", 0.0013, "0402", 0.55)
 C_15P = ("15p C0G", "CL10C150JB8NNNC", "Samsung", "C1644", 0.0111, "0603", 0.9)
+C_47P_0402 = ("47p C0G", "0402CG470J500NT", "FH", "C1567", 0.0061, "0402", 0.55)
+# Arm-port filter caps that only fit at their connector pin as 0402s (review 2026-12-07 r6 S1/S2).
+ARM_FILTER_0402 = ("C10", "C14")
 RNP_FOOTPRINT = "Texas_RNP0030B_WQFN-30-1EP_4x6mm_P0.5mm_EP1.8x4.5mm"
 
 
@@ -204,8 +200,8 @@ def capacitor(ref, spec, net_a, net_b, description):
                 unit_price=price)
 
 
-def wire_pads(ref, value, net_1, net_2, description):
-    return Part(ref, value, "Connector_Generic:Conn_01x02", "lights_power_board:WirePads_SMD_2x_P3.4",
+def wire_pads(ref, value, net_1, net_2, description, pitch="3.1"):
+    return Part(ref, value, "Connector_Generic:Conn_01x02", f"lights_power_board:WirePads_SMD_2x_P{pitch}",
                 {"1": net_1, "2": net_2}, description=description, height=0.0, supplier="none (PCB pads)")
 
 
@@ -219,7 +215,8 @@ def build_parts():
     parts = [
         # ── 6S input and protection ──
         wire_pads("J1", "6S in", "VBAT_IN", "GND",
-                  "6S in, 18 AWG pair from the PM02's battery side (pad 1 = +); tapped ahead of the PM02"),
+                  "6S in at the rear edge, right of J3 (beside the battery and the turned ESC's input): 18 AWG "
+                  "pair, pad 1 = + inboard (GND outboard, next to the standoff), through the inline 5 A fuse"),
         Part("Q1", "AO4485", "lights_power_board:PMOS_SO8", "Package_SO:SOIC-8_3.9x4.9mm_P1.27mm",
              {"1": "VBAT", "2": "VBAT", "3": "VBAT", "4": "Q1_GATE", "5": "VBAT_IN", "6": "VBAT_IN",
               "7": "VBAT_IN", "8": "VBAT_IN"},
@@ -265,7 +262,13 @@ def build_parts():
         resistor("R22", R_82K, "+5V", "FB1", "U1 feedback, top (basic pair; 100k/24k would reach 5.255 V at the high VFB)"),
         resistor("R23", R_20K, "FB1", "GND", "U1 feedback, bottom: 1.006 V x (1 + 82/20) = 5.13 V"),
         capacitor("C30", C_47P, "+5V", "FB1", "U1 feed-forward (TI design example: 47 pF C0G)"),
-        wire_pads("J2", "Pi 5V", "+5V", "GND", "Pi 4 supply: 18 AWG pair to the Pi's 5 V / GND pins"),
+        wire_pads("J2", "Pi 5V", "+5V", "GND", "Pi 4 supply at the front edge, laid out as J1 (pad 1 = + inboard, GND outboard): "
+                  "short 18 AWG pair to both of the Pi's 5 V and GND pins; 4.0 mm pitch against J1's 3.1 so the leads "
+                  "can't be swapped by eye", pitch="4.0"),
+        Part("D9", "SMF6.0A", "Device:D_Zener", "Diode_SMD:D_SOD-123F", {"1": "+5V", "2": "GND"},
+             mpn="SMF6.0A", manufacturer="hongjiacheng", lcsc="C19077499",
+             description="Pi 5 V TVS at J2, unidirectional: 6.0 V standoff (above the 5.13 V rail, where a 5.0 V part "
+                         "leaks), 10.3 V clamp; JLC preferred extended", height=1.1, unit_price=0.0318),
         Part("R26", "50m", "Device:R", "Resistor_SMD:R_1206_3216Metric", {"1": "+5V", "2": "+5V_LED_SW"},
              mpn="RLM12FTCMR050", manufacturer="TA-I", lcsc="C912768",
              description="LED current measurement: 50 mV per amp between TP2 and TP11", height=0.6,
@@ -310,14 +313,17 @@ def build_parts():
         resistor("R5", R_10K, "BKP_PG", "+3V3", "U2 PG pull-up (open drain) to the RP2040's 3.3 V"),
         red_led("D5", "+5V_CUBE", "D5_K", "+5V_CUBE present"),
         resistor("R6", R_1K, "D5_K", "GND", "D5 current"),
-        # Cube POWER2 plug again (John, 2026-12-06): on the rear extension's underside, under the USB-C, mouth rearward.
-        Part("J3", "Cube POWER2", "Connector_Generic:Conn_01x06",
-             "Connector_Molex:Molex_CLIK-Mate_502494-0670_1x06-1MP_P2.00mm_Horizontal",
-             {"1": "+5V_CUBE", "2": "+5V_CUBE", "3": None, "4": "CUBE_VSENSE", "5": "GND", "6": "GND"},
-             mpn="5024940670", manufacturer="Molex", lcsc="C587930",
-             description="Cube POWER2, CLIK-Mate 2.0 mm 6-pin right angle, underside of the rear extension: a stock "
-                         "Cube power lead plugs straight in",
-             height=4.5, unit_price=0.5672),
+        # Cube POWER2 (R5, John 2026-12-06): a GH6 on top at the rear edge, mouth rearward, J9 under it. The Cube's
+        # POWER2 socket is a CLIK-Mate, so the lead is a GH6 to CLIK-Mate 6-pin, pin for pin.
+        # Mounting tabs on GND (review 2026-12-07): they sit over J9's GND shell pads, so vias there bond the POWER2
+        # return and the USB shell to In1 at the connector.
+        Part("J3", "Cube POWER2", "Connector_Generic_MountingPin:Conn_01x06_MountingPin",
+             "Connector_JST:JST_GH_SM06B-GHS-TB_1x06-1MP_P1.25mm_Horizontal",
+             {"1": "+5V_CUBE", "2": "+5V_CUBE", "3": None, "4": "CUBE_VSENSE", "5": "GND", "6": "GND", "MP": "GND"},
+             mpn="SM06B-GHS-TB(LF)(SN)", manufacturer="JST", lcsc="C133065",
+             description="Cube POWER2 via a GH6 to CLIK-Mate lead, pin for pin: 1-2 +5 V (2 x 1 A contacts behind "
+                         "F2's 1 A), 4 battery sense, 5-6 GND. Top, rear edge, mouth rearward",
+             height=4.25, unit_price=0.2612),
 
         # ── MCU ──
         Part("U5", "RP2040", "MCU_RaspberryPi:RP2040", "Package_DFN_QFN:QFN-56-1EP_7x7mm_P0.4mm_EP3.2x3.2mm",
@@ -346,20 +352,31 @@ def build_parts():
         capacitor("C44", C_100N, "+3V3", "GND", "IOVDD pin 10"),
         capacitor("C45", C_100N_0402, "+3V3", "GND", "IOVDD pin 22"),
         capacitor("C46", C_100N, "+3V3", "GND", "IOVDD pin 33"),
-        capacitor("C47", C_100N, "+3V3", "GND", "IOVDD pin 42 / ADC_AVDD 43"),
-        capacitor("C48", C_100N, "+3V3", "GND", "IOVDD pin 49 / USB_VDD 48"),
-        capacitor("C49", C_1U, "+3V3", "GND", "VREG_VIN pin 44"),
+        # r6 review S4: nothing fits within 3 mm of VREG_VIN (pin 44), so C47 at pins 42-44 is the 1 uF now.
+        capacitor("C47", C_1U, "+3V3", "GND", "IOVDD pin 42 / ADC_AVDD 43 / VREG_VIN 44 (1 uF at the pins)"),
+        capacitor("C48", C_100N, "+3V3", "GND", "+3V3 bulk by U6 / R33 (C56 decouples pins 48/49)"),
+        capacitor("C49", C_1U, "+3V3", "GND", "+3V3 bulk on the U7 trunk (C47 is VREG_VIN's cap)"),
         capacitor("C50", C_1U, "+1V1", "GND", "VREG_VOUT pin 45"),
         capacitor("C51", C_100N_0402, "+1V1", "GND", "DVDD pin 23"),
         capacitor("C52", C_100N_0402, "+1V1", "GND", "DVDD pin 50"),
-        capacitor("C53", C_100N, "+3V3", "GND", "U6 flash"),
+        capacitor("C53", C_100N, "+3V3", "GND", "U6 flash, bulk"),
+        # r6 review S3: the pins' own decaps, on the shortest copper the area allows.
+        capacitor("C56", C_100N_0402, "+3V3", "GND", "IOVDD pin 49 / USB_VDD 48, underside below the pins"),
+        capacitor("C57", C_100N_0402, "+3V3", "GND", "U6 VCC pin 8"),
+        capacitor("C58", C_100N_0402, "RUN", "GND", "RUN filter at U5 pin 26 (34 mm to TP14)"),
         Part("J9", "USB-C", "Connector:USB_C_Receptacle_USB2.0_16P", "Connector_USB:USB_C_Receptacle_GCT_USB4110",
              {"A1": "GND", "A4": "VBUS", "A5": "USB_CC1", "A6": "USB_DP_C", "A7": "USB_DM_C", "A8": None,
               "A9": "VBUS", "A12": "GND", "B1": "GND", "B4": "VBUS", "B5": "USB_CC2", "B6": "USB_DP_C",
               "B7": "USB_DM_C", "B8": None, "B9": "VBUS", "B12": "GND", "SH": "GND"},
              mpn="USB4110-GF-A", manufacturer="GCT", lcsc="C5143397",
-             description="USB-C for flashing, mouth at the rear extension's edge. All-SMD shell (four 2.2 x 2 mm hold-down pads, no through legs) so the POWER2 CLIK-Mate fits under it",
+             description="USB-C for flashing, underside under J3, shell flush with the rear edge. All-SMD shell (four 2.2 x 2 mm hold-down pads, no through legs); D-07's frame needs FRAME_NOTCH under it",
              height=3.31, unit_price=1.3988),
+        # John 2026-12-07 (r6 ESD call): USB ESD between J9 and the series resistors. Pins 6 and 4 are bonded inside
+        # the part to 1 and 3; there is no room for flow-through under J9, so 1/3 sit on short stubs and 4/6 stay open.
+        Part("U8", "USBLC6-2SC6", "Power_Protection:USBLC6-2SC6", "Package_TO_SOT_SMD:SOT-23-6",
+             {"1": "USB_DP_C", "2": "GND", "3": "USB_DM_C", "4": None, "5": "VBUS", "6": None},
+             mpn="USBLC6-2SC6", manufacturer="STMicroelectronics", lcsc="C7519",
+             description="USB D+/D- ESD clamp at J9, underside", height=1.45, unit_price=0.1793),
         resistor("R29", R_22, "USB_DP_C", "USB_DP", "USB D+ series (guide: 27; 22 is a JLC basic part)"),
         resistor("R30", R_22, "USB_DM_C", "USB_DM", "USB D- series (guide: 27; 22 is a JLC basic part)"),
         resistor("R31", R_5K1, "USB_CC1", "GND", "CC1 pull-down: a USB-C source gives 5 V"),
@@ -370,7 +387,9 @@ def build_parts():
              height=1.35, unit_price=0.0284),
         Part("SW1", "BOOTSEL", "Switch:SW_Push", "Button_Switch_SMD:SW_SPST_TS-1088-xR020",
              {"1": "BOOTSEL", "2": "GND"}, mpn="TS-1088-AR02016", manufacturer="XKB", lcsc="C720477",
-             description="Hold while plugging USB in: boots the USB mass-storage loader", height=2.0,
+             description="Hold while plugging USB in: boots the USB mass-storage loader. Front edge, top: a pin reaches "
+                         "it under the ESC. Rarely needed: picotool reboot -u -f enters the loader from software",
+             height=2.0,
              unit_price=0.0505),
         resistor("R33", R_1K, "QSPI_SS", "BOOTSEL", "BOOTSEL to flash CS (RP2040 design guide)"),
         resistor("R34", R_10K, "RUN", "+3V3", "RUN pull-up; TP14 pulls it low to reset"),
@@ -384,12 +403,16 @@ def build_parts():
              description="Drops D6's supply to ~4.3 V so 3.3 V data clears its 0.7 VDD input threshold",
              height=1.35, unit_price=0.0284),
         capacitor("C54", C_100N, "STATUS_VDD", "GND", "D6 bypass"),
-        Part("J4", "Pi UART3", "Connector_Generic:Conn_01x03",
-             "Connector_JST:JST_GH_BM03B-GHS-TBT_1x03-1MP_P1.25mm_Vertical",
-             {"1": "PI_TX", "2": "PI_RX", "3": "GND"}, mpn="BM03B-GHS-TBT(LF)(SN)", manufacturer="JST",
-             lcsc="C161691",
-             description="Pi UART3, vertical, on the rear tab beside the ESC: 1 = Pi GPIO4 TXD3 (into board), "
-                         "2 = Pi GPIO5 RXD3 (from board), 3 = GND", height=9.5, unit_price=0.3813),
+        capacitor("C55", C_1U, "VBUS", "GND", "USB VBUS bypass at J9"),
+        # John 2026-12-07: a GH3 plug after all, on top at the front centre, mouth forward (D-13: 5.7 mm under the
+        # ESC; the lead turns right, clear of the ESC's JST-SH harness). Same pin order as the old pads.
+        Part("J4", "Pi UART3", "Connector_Generic_MountingPin:Conn_01x03_MountingPin",
+             "Connector_JST:JST_GH_SM03B-GHS-TB_1x03-1MP_P1.25mm_Horizontal",
+             {"1": "PI_TX", "2": "PI_RX", "3": "GND", "MP": "GND"},
+             mpn="SM03B-GHS-TB(LF)(SN)", manufacturer="JST", lcsc="C514175",
+             description="Pi UART3, GH3, silk named from the Pi's side: 1 TX = Pi GPIO4 TXD3 (into the board), "
+                         "2 RX = Pi GPIO5 RXD3 (from the board), 3 GND. Top, front edge, mouth forward",
+             height=4.25, unit_price=0.3417),
         resistor("R7", R_1K, "PI_TX", "MCU_RX", "Series: limits back-feed when one side is unpowered"),
         resistor("R8", R_1K, "MCU_TX", "PI_RX", "Series: limits back-feed when one side is unpowered"),
         resistor("R9", R_10K, "LED_CLK", "GND", "Holds the clock low while the RP2040 boots"),
@@ -422,20 +445,20 @@ def build_parts():
         # 7-pin GH, pinout from the CubePilot/Hexsoon PDB-40A manual (the EDU-450 kit PDB's LED port, pin 1 at the
         # dot): 1 VCC, 2 CLK_IN, 3 DATA_IN, 4 CLK_OUT, 5 DATA_OUT, 6 NC, 7 GND. Same order here, so a straight 1:1
         # GH 7-pin cable joins board and arm. Each arm is driven on its own, so the chain outputs 4-5 stay open.
-        parts.append(Part(connector_refs[arm], f"Arm {arm}", "Connector_Generic:Conn_01x07",
+        parts.append(Part(connector_refs[arm], f"Arm {arm}", "Connector_Generic_MountingPin:Conn_01x07_MountingPin",
                           "Connector_JST:JST_GH_SM07B-GHS-TB_1x07-1MP_P1.25mm_Horizontal",
                           {"1": "+5V_LED", "2": f"{arm}_CLK", "3": f"{arm}_DAT", "4": None, "5": None, "6": None,
-                           "7": "GND"},
+                           "7": "GND", "MP": "GND"},                          # tabs on GND, not floating at the edge
                           mpn="SM07B-GHS-TB(LF)(SN)", manufacturer="JST", lcsc="C495552",
                           description=f"{arm} arm LEDs (PDB-40A LED port order): 1 = +5V, 2 = CLK_IN, 3 = DATA_IN, "
                                       "4 = CLK_OUT (NC), 5 = DATA_OUT (NC), 6 = NC, 7 = GND",
                           height=4.25, unit_price=0.534))
         for offset, line in enumerate(("CLK", "DAT")):
-            parts.append(Part(f"C{10 + 2 * ARMS.index(arm) + offset}", "DNP", "Device:C",
-                              "Capacitor_SMD:C_0603_1608Metric", {"1": f"{arm}_{line}", "2": "GND"},
-                              description=f"{arm} {line} optional RC filter cap (try 47-100 pF if the "
-                                          "250 mm run beside the phase wires needs it)",
-                              height=0.9, supplier="not fitted (DNP)", dnp=True))
+            # Fitted (John 2026-12-07, r6 ESD call): 47 pF at the pin with the 33 ohm series resistor is a 1.6 ns RC,
+            # nothing against the 2.5 us bit at the 400 kHz ProfiLED clock, and it takes the edge off hand-plug ESD.
+            ref = f"C{10 + 2 * ARMS.index(arm) + offset}"
+            parts.append(capacitor(ref, C_47P_0402 if ref in ARM_FILTER_0402 else C_47P, f"{arm}_{line}", "GND",
+                                   f"{arm} {line} filter / ESD cap at the arm port (with the 33 ohm series resistor)"))
 
     # ── Test points and holes ──
     test_points = (("TP1", "VBAT"), ("TP2", "+5V"), ("TP3", "+5V_LED"), ("TP4", "+5V_CUBE"), ("TP5", "GND"),

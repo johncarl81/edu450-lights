@@ -4,8 +4,8 @@ line-of-sight smoothing. Reads build/geometry.json (make_pcb.py geometry), write
 
     uv run --no-project --with numpy --with scipy python route.py
 
-Four layers: F.Cu, In2.Cu and B.Cu are routed; In1.Cu is a solid GND plane. Ground is not routed as tracks: every
-SMD ground pad gets a short stub to a via into In1, and the outer layers carry GND pours as well.
+Six layers: F.Cu, In2.Cu, In3.Cu and B.Cu are routed; In1.Cu and In4.Cu are solid GND planes. Ground is not routed as
+tracks: every SMD ground pad gets a short stub to a via into the planes, and the routed layers carry GND pours as well.
 """
 import heapq
 import json
@@ -28,10 +28,9 @@ EDGE_CLEARANCE = 0.35
 HOLE_CLEARANCE = 0.3
 VIA_HOLE_TO_COPPER = 0.25              # KiCad board setup "hole clearance": drill wall to foreign copper
 VIA_COST = float(os.environ.get("ROUTE_VIA_COST", "3.0"))   # mm-equivalent per layer change
-LAYER_COST = tuple(float(v) for v in os.environ.get("ROUTE_LAYER_COST", "1.0,1.15,1.25").split(","))   # F, In2, B
-# Routing layers. Default: In1 is a solid GND plane that every GND via lands in. ROUTE_LAYERS=F,In1,In2,B also routes
-# on In1 (give it a higher ROUTE_LAYER_COST); its GND pour then fills round those traces.
-LAYERS = tuple(os.environ.get("ROUTE_LAYERS", "F,In2,B").split(","))
+LAYER_COST = tuple(float(v) for v in os.environ.get("ROUTE_LAYER_COST", "1.0,1.15,1.15,1.25").split(","))   # F, In2, In3, B
+# Routing layers. Default: In1 and In4 are solid GND planes that every GND via lands in; they are never routed.
+LAYERS = tuple(os.environ.get("ROUTE_LAYERS", "F,In2,In3,B").split(","))
 ALL_LAYERS = tuple(range(len(LAYERS)))
 
 # +5V: from L1 through the output capacitors to the Pi pads and the LED sense resistor is heavy; the logic branch
@@ -83,6 +82,19 @@ class Grid:
         self.rules = geometry["rules"]
         for x, y, diameter in geometry["holes"]:
             self.paint_disk(ALL_LAYERS, x, y, diameter / 2, -1, HOLE_CLEARANCE)
+        # Rule areas that forbid tracks (In2 under the switchers' hot loops, the standoff washers on F.Cu): per
+        # layer, the distance (mm) from each cell to the nearest forbidden cell. Vias may still pass through them.
+        blocked = np.zeros((len(LAYERS), self.nx, self.ny), dtype=bool)
+        for keepout in geometry.get("keepouts", []):
+            mask = points_in_polygon(self.cx, self.cy, np.array(keepout["polygon"]))
+            for name in keepout["layers"]:
+                if name in LAYERS:
+                    blocked[LAYERS.index(name)] |= mask
+        self.keepout_distance = [ndimage.distance_transform_edt(~blocked[layer]) * RESOLUTION if blocked[layer].any()
+                                 else np.full((self.nx, self.ny), np.inf) for layer in ALL_LAYERS]
+
+    def keepout_clear(self, layer, half_width):
+        return self.keepout_distance[layer] > half_width + RESOLUTION
 
     def net_id(self, net):
         if net not in self.net_ids:
@@ -317,7 +329,7 @@ class Router:
     # ── search ──
     def legal(self, free, edge, half_width, margin=MARGIN):
         return [(free[layer] >= half_width + margin) & (edge >= half_width + EDGE_CLEARANCE + margin)
-                for layer in ALL_LAYERS]
+                & self.grid.keepout_clear(layer, half_width) for layer in ALL_LAYERS]
 
     def search(self, net, sources, is_target, heuristic_points, half_width, via_radius, kind):
         grid = self.grid
@@ -329,7 +341,8 @@ class Router:
             via_ok = via_ok & (free[layer] >= via_radius + MARGIN + hole_extra)
         own = grid.net_id(net)
         for layer in ALL_LAYERS:
-            legal[layer] |= (grid.owner[layer] == own) & (free[layer] >= half_width + MARGIN)
+            legal[layer] |= (grid.owner[layer] == own) & (free[layer] >= half_width + MARGIN) \
+                & grid.keepout_clear(layer, half_width)
         # Free layer changes only inside this net's existing vias and through-hole pads. Own tracks crossing on all
         # three layers are not a via: changing layer there would drop a new via without checking its room.
         own_through = np.zeros((grid.nx, grid.ny), dtype=bool)
@@ -418,7 +431,8 @@ class Router:
         legal = self.legal(free, self.grid.edge_distance, half_width, SMOOTH_MARGIN)
         own = self.grid.net_id(net)
         for layer in ALL_LAYERS:
-            legal[layer] |= (self.grid.owner[layer] == own) & (free[layer] >= half_width + SMOOTH_MARGIN)
+            legal[layer] |= (self.grid.owner[layer] == own) & (free[layer] >= half_width + SMOOTH_MARGIN) \
+                & self.grid.keepout_clear(layer, half_width)
         smoothed = []
         for layer, points in runs:
             kept = [points[0]]

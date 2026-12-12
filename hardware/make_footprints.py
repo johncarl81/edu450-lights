@@ -4,6 +4,9 @@
                      the long edges, rows 17.78 apart (scaled from Waveshare's pinout image), first one 1.59 below
                      the USB edge. MEASURE on a real module before ordering (README, Open items).
     WirePads_SMD_2x  two 2.6 x 4.0 pads, 4.5 mm apart, for 18 AWG wires soldered flat.
+    WirePads_SMD_2x_P3.1  J1: two 2.2 x 2.6 pads, 3.1 mm apart, for 18 AWG at a board edge.
+    WirePads_SMD_2x_P4.0  J2: the same pads 4.0 mm apart, so the two leads can't be swapped by eye.
+    WirePads_SMD_3x_P2.0  J4: three 1.4 x 3.0 pads, 2.0 mm apart, for the Pi's UART lead.
 
 Run: python3 make_footprints.py
 """
@@ -83,8 +86,27 @@ def wire_pads_edge():
     (LIBRARY / "WirePads_SMD_2x_P3.4.kicad_mod").write_text(body)
 
 
+def wire_pads_edge_pitch(pitch, use):
+    """Two SMD pads for 18 AWG wires soldered flat, 2.2 x 2.6, at a board edge. J1 is 3.1 mm pitch so the pair
+    clears the standoff keep-out at the rear-right; J2 is 4.0 so the Pi's 5 V lead can't be soldered onto J1's
+    footprint by eye (Q4, John 2026-12-07)."""
+    name = f"WirePads_SMD_2x_P{pitch:.1f}"
+    half = pitch / 2
+    body = (f'(footprint "{name}" (version 20240108) (generator "lights_power_board")\n'
+            f'  (layer "F.Cu")\n  (descr "Two SMD pads for 18 AWG wires, {pitch:.1f} mm pitch, at a board edge ({use})")\n'
+            '  (attr smd)\n')
+    body += text("Reference", "REF**", 0, -2.4, "F.Fab")
+    body += text("Value", name, 0, 2.4, "F.Fab")
+    body += rectangle(-half - 1.3, -1.5, half + 1.3, 1.5, "F.CrtYd", 0.05)    # pads + 0.2
+    for number, x in (("1", -half), ("2", half)):
+        body += (f'  (pad "{number}" smd roundrect (at {x:.3f} 0) (size 2.2 2.6) (layers "F.Cu" "F.Paste" "F.Mask")'
+                 ' (roundrect_rratio 0.15))\n')
+    body += ")\n"
+    (LIBRARY / f"{name}.kicad_mod").write_text(body)
+
+
 def wire_pads_3x():
-    """Three SMD pads for a 22-26 AWG pigtail soldered flat, 2.0 mm apart (Cube POWER2 lead: 5 V, sense, GND)."""
+    """Three SMD pads for a 22-26 AWG pigtail soldered flat, 2.0 mm apart (J4: the Pi's UART3 lead)."""
     body = ('(footprint "WirePads_SMD_3x_P2.0" (version 20240108) (generator "lights_power_board")\n'
             '  (layer "F.Cu")\n  (descr "Three SMD pads for 22-26 AWG wires, 2.0 mm pitch")\n  (attr smd)\n')
     body += text("Reference", "REF**", 0, -2.6, "F.SilkS")
@@ -103,6 +125,8 @@ def main():
     wire_pads()
     wire_pads_3x()
     wire_pads_edge()
+    wire_pads_edge_pitch(3.1, "J1, 6S in")
+    wire_pads_edge_pitch(4.0, "J2, Pi 5 V out")
     width, length = 18.0, 23.5
     first_y = -length / 2 + 1.59
     # Pad centred 0.3 mm inside the module edge, reaching 1.0 mm outside it for the solder fillet.

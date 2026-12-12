@@ -4,7 +4,7 @@
 - Solder-mask web 0.10 mm.
 - Silkscreen: footprint reference designators hidden (JLC places from the CPL; at this density they only overlap
   pads and each other), every footprint silk line at least 0.15 mm, the board's own labels 1.0 mm / 0.15 mm.
-- Pours refilled.
+- Pours refilled; JLC's 6-layer stack written into the board setup (make_pcb.STACKUP).
 
 Run: flatpak run --filesystem=/tmp --command=python3 org.kicad.KiCad jlc_prepare.py
 """
@@ -22,8 +22,8 @@ SILK_LINE = 0.15
 TEXT_HEIGHT = 1.0
 TEXT_STROKE = 0.15
 
-# J9's two locating pegs (USB4110, GCT drawing 2019-07-10 front view) reach about 0.62 mm below the seating plane,
-# about 1 mm short of the bottom of the 1.6 mm board. J3's CLIK-Mate housing under them on the bottom is safe, so
+# J9's two locating pegs (USB4110 on the bottom, GCT drawing 2019-07-10 front view) reach about 0.62 mm into the
+# board, about 1 mm short of the top of the 1.6 mm board. J3's GH6 housing over them on the top is safe, so
 # exactly these two npth_inside_courtyard findings are excluded. Every other NPTH/courtyard case still fails DRC.
 PEG_EXCLUSIONS = (("J9", "J3"),)
 
@@ -95,9 +95,21 @@ def prepare_board():
             clipped += 1
     pcbnew.ZONE_FILLER(board).Fill(board.Zones())
     board.Save(str(make_pcb.BOARD_FILE))
+    make_pcb.write_stackup(make_pcb.BOARD_FILE)
     print(f"refdes hidden {hidden}, silk lines widened {widened}, labels {labels}, edge-clipped silk removed {clipped}")
+
+
+def write_exclusions(exclusions):
+    """Last, straight into the .kicad_pro: KiCad caches the project when a board is first loaded in this process
+    and its board.Save() would write that cached copy (without them) back over the file."""
+    project = json.loads(make_pcb.PROJECT_FILE.read_text())
+    project.setdefault("board", {}).setdefault("design_settings", {})["drc_exclusions"] = exclusions
+    make_pcb.PROJECT_FILE.write_text(json.dumps(project, indent=2) + "\n")
 
 
 if __name__ == "__main__":
     patch_project()
+    exclusions = peg_exclusions()
     prepare_board()
+    write_exclusions(exclusions)
+    print(f"DRC exclusions: {len(exclusions)} (J9 pegs over J3)")
