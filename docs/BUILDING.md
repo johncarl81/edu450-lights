@@ -122,7 +122,7 @@ uv run pytest -m slow            # scripted flight (~85 s) and the firmware bina
 ([VALIDATION.md](VALIDATION.md#independent-reviews)). Follow ORDER.md's checklist before paying (live stock, JLCDFM,
 the placement preview).
 
-## Updating from the design repository
+## History
 
-Until the design moves here for good, it is edited in a larger private repository and brought over with
-`tools/extract_from_drone_test.sh`, one commit per update; see [`tools/README.md`](../tools/README.md).
+The board was designed in a larger private repository (drone_test, branch `lights-power-board`, up to 29d173b)
+and moved here for good on 2026-12-14. Edit it here.

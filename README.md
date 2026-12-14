@@ -68,7 +68,6 @@ colour, ring = flash colour.*
 | [`pi/`](pi/) | `edu450_lights`, the Python package and `edu450-lights` command for the companion computer |
 | [`sim/`](sim/) | Simulator and its tests: the Pi code driving the firmware's own renderer, decoded back to LED colours |
 | [`docs/`](docs/) | User guide, engineering docs, wiring diagrams, renders ([index](docs/README.md)) |
-| [`tools/`](tools/) | Repository tooling |
 
 ## Quick start
 
