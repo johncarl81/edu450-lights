@@ -59,6 +59,8 @@ Derating figures are typical for the capacitor class, not the specific parts. Th
 
 ## Independent reviews
 
+The 2026-12-07 R5 and R6 reports are in [reviews/](reviews/).
+
 Before ordering, the routed board went to separate electrical and fabrication reviews by reviewers who had not
 designed it. The first round stopped the order:
 

@@ -63,7 +63,7 @@ colour, ring = flash colour.*
 
 | Path | What |
 |---|---|
-| [`hardware/`](hardware/) | KiCad project, generated from `design.py` (parts, nets) and `layout.py` (placement); fab outputs in `fab/` (JLCPCB) and `fab_pcbway/`; ordering notes; early Arduino prototypes in `prototypes/` |
+| [`hardware/`](hardware/) | KiCad project, generated from `design.py` (parts, nets) and `layout.py` (placement); fab outputs in `fab/` (JLCPCB) and `fab_pcbway/`; ordering notes; early prototypes in `prototypes/` (Arduino, and the Cube Lua script the board replaced) |
 | [`firmware/`](firmware/) | RP2040 firmware (Arduino-Pico, PlatformIO), its PC build for the simulator, and an rp2040js harness that runs the real binary |
 | [`pi/`](pi/) | `edu450_lights`, the Python package and `edu450-lights` command for the companion computer |
 | [`sim/`](sim/) | Simulator and its tests: the Pi code driving the firmware's own renderer, decoded back to LED colours |
