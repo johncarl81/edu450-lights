@@ -85,8 +85,9 @@ POWER2, the four arm LED leads to J5 to J8](images/wiring_stock_edu450.png)
    is short, add a 1:1 JST-GH 7-pin extension.
 3. **Battery (J1, rear edge), with the fuse.** Solder an inline 5 A blade-fuse holder into the + lead, as close to
    the battery end as you can. Solder that end to the PDB's battery input pads and the other end to **J1** (silk
-   **6S IN 25V**): **+ to the inboard pad** (by the + block), **− to the outboard pad**. 18 AWG. The board has reverse-polarity protection, but
-   check anyway. **Not J2** (see the warning above).
+   **6S IN 25V**): **+ to the inboard pad** (by the + block), **− to the outboard pad**. 18 AWG silicone wire. The
+   GND pads sink heat into four ground planes: use a 2.4 mm or larger chisel tip at 380 °C or more (the pads come
+   pre-tinned). The board has reverse-polarity protection, but check anyway. **Not J2** (see the warning above).
 4. **Raspberry Pi power (J2, front edge, optional).** If the board powers the Pi: 18 AWG from J2's + pad (inboard,
    silk **PI 5V OUT**) to **both** Pi 5 V pins (2 and 4), and from its − pad (outboard) to two GND pins (6 and 9). Keep the leads
    short. **Check polarity, and that it reads about 5.1 V, before you plug in**: 5 V on the GPIO header bypasses the
@@ -110,7 +111,7 @@ and POWER1, J3 through the adapter lead to POWER2, J2 and J4 at the front to the
 J8](images/wiring_4in1_stack.png)
 
 1. **Turn the ESC 180°.** Its battery leads then come off at the **rear**, beside the board's J1 pads, so both power
-   inputs are on the same side. The lights board is not turned. Turning the ESC swaps its motor outputs diagonally
+   inputs are on the same side. Turning the ESC swaps its motor outputs diagonally
    (the output that drove the front-right motor now sits at the back left). Wire the motors to the nearest outputs,
    then remap the motor order, either in ArduPilot (`SERVOn_FUNCTION`: swap Motor1 ↔ Motor2 and Motor3 ↔ Motor4 on
    the outputs, which are diagonal pairs on a quad X) or in the ESC's own motor order. With **props off**, check
@@ -120,24 +121,37 @@ J8](images/wiring_4in1_stack.png)
 3. **Notch the ESC frame.** The USB-C (J9) sits under the board's rear edge, flush with it, over the printed ESC
    frame; a plug needs room past the edge. The frame needs a 1.0 mm-deep relief notch at x −8.5 … +6.0, y −21.5 … −11.5 (kit frame,
    millimetres).
-4. **Stack.** The board goes on the frame's 30.5 mm ESC mount, under the ESC. 4 × M3 × 8 male-female hex standoffs
+4. **Solder the leads before the ESC goes on.** Under the ESC there is no room for the iron. Solder the J1 lead (step
+   6) and, if the board powers the Pi, the J2 lead (as in (a), step 4) now, with 18 AWG silicone wire. J1 and J2's
+   GND pads sink heat into four ground planes: use a 2.4 mm or larger chisel tip at 380 °C or more. The pads come
+   pre-tinned. Plug the J4 lead in now too; it can also go in from the front later.
+5. **Stack.** The board goes on the frame's 30.5 mm ESC mount, under the ESC. 4 × M3 × 8 male-female hex standoffs
    go through the board, and the ESC sits on its 2 mm grommets on top, held by M3 × 8 screws into the standoffs.
    That leaves 10 mm from the board's top to the ESC's underside. The board's tallest top-side parts are 4.5 mm, so
    check that the parts on your ESC's underside leave air between the two.
-5. **Battery (J1), with the fuse.** Tap from the battery side of the power module (between the battery connector and
+6. **Battery (J1), with the fuse.** Tap from the battery side of the power module (between the battery connector and
    the power module's input), through the inline 5 A fuse, to **J1** at the rear right (silk **6S IN 25V**; + inboard). The ESC's
    own battery leads leave from the same rear side.
-6. **Flight controller.** POWER1 stays on the power module; the [adapter lead](#power2-adapter-lead) goes from J3 to
+7. **Flight controller.** POWER1 stays on the power module; the [adapter lead](#power2-adapter-lead) goes from J3 to
    the Cube's POWER2. The board's backup regulator takes over if POWER1 drops out.
-7. **Arm lights.** Each arm's LED lead runs out of its arm tube straight to the port facing it (FR → J5, FL → J6,
+8. **Arm lights.** Each arm's LED lead runs out of its arm tube straight to the port facing it (FR → J5, FL → J6,
    BL → J7, BR → J8), with no plug in between. The leads need JST-GH 7-pin plugs in the PDB-40A order
    ([connectors](#connectors)).
-8. **Pi power, Pi UART:** as in (a), steps 4 and 5. J4's plug faces forward; dress its lead sideways under the ESC.
-9. **Access when assembled.** The arm ports are reachable between the arm roots. At the rear: J3 and the USB-C face
-   backwards, and J1's pads are at the right, beside the ESC's battery input. At the front: J4 (plug), the J2 pads and SW1
-   are on the front edge, under the ESC's outline. J2 can be soldered with the ESC fitted (fine conical tip, at a low
-   angle), but it is easier before; *to be confirmed on the first build*. Dress the rear arms' LED
-   leads clear of the J1 lead and the POWER2 lead.
+9. **Pi power, Pi UART:** as in (a), steps 4 and 5. J4's plug faces forward; dress its lead sideways under the ESC.
+10. **Access when assembled.** The arm ports are reachable between the arm roots. At the rear: J3 and the USB-C
+    face backwards, and J1's pads are at the right, beside the ESC's battery input. At the front: J4 (a plug) and SW1
+    are on the front edge, under the ESC's outline; J4 can be plugged in from the front. The J1 and J2 pads are not
+    reachable with the ESC fitted, so they are soldered first (step 4). Dress the rear arms' LED leads clear of the J1
+    lead and the POWER2 lead.
+
+## Before the first flight: one battery-negative tie
+
+The board's ground reaches the battery negative three ways: through J1, through J3 → the Cube's POWER2 → the power
+module, and through J2 → the Pi → the Cube. Tap J1's negative at the **same point as the power module's battery
+negative, on the battery side of any current shunt**. If the power module senses current on the low side and J1's
+negative is tapped elsewhere, the Cube's and the Pi's return current flows through this board's ground and the POWER2
+lead, and the board's own draw bypasses the current sensor. Check your power module's sense topology before choosing
+the tap point.
 
 ## Standalone (no Pi)
 

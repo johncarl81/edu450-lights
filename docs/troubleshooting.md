@@ -43,8 +43,8 @@ red, green. If your modules expect another order they are probably not ProfiLED-
 first boards* with the EDU-450 kit's own modules.
 
 **Flicker or random colours on one arm.** The leads are long and run beside the motor wires. Try a slower clock
-(`edu450-lights send "CLK 250"`), check the plug, or fit the 47–100 pF filter capacitors on that port (C10–C17, not
-fitted by default).
+(`edu450-lights send "CLK 250"`), check the plug, or change that port's filter capacitors (C10–C17, 47 pF, fitted
+at every connector) to 100 pF.
 
 **One LED of an arm is dark.** The board drives 2 LEDs per arm by default. For longer arms or a daisy chain, set the
 count: `N FR 4`.

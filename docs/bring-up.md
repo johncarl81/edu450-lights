@@ -70,6 +70,8 @@ Supply on J1, current limit 0.3 A, nothing on J2, J3 or the arm ports.
 
 - [ ] Props off. Wire it up ([installation](installation.md)), with the 5 A fuse in the J1 lead.
 - [ ] Check J2 polarity with a meter before the Pi goes on it.
+- [ ] J1's negative is tapped at the power module's battery negative, on the battery side of any current shunt
+      ([one battery-negative tie](installation.md#before-the-first-flight-one-battery-negative-tie)).
 - [ ] Each arm shows its own colour on its own port: `edu450-lights send "C FR FF0000;C FL 00FF00;C BL 0000FF;C BR FFFF00"`.
 - [ ] `edu450-lights run` ([using it with a Pi](pi.md)): the arms breathe magenta until the autopilot's first
       heartbeat, then breathe (not ready) or hold (ready) their orientation colours.
