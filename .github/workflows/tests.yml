@@ -1,0 +1,57 @@
+name: tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  python:
+    name: Pi package and simulator
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - name: Fast tests (host build of the firmware, end to end over a pty)
+        run: uv run pytest -m "not slow"
+      - name: Scripted flight
+        run: uv run pytest -m slow sim/tests/test_scenario.py
+
+  firmware:
+    name: RP2040 firmware
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - uses: actions/cache@v4
+        with:
+          path: firmware/.pio-core
+          key: pio-core-${{ hashFiles('firmware/platformio.ini') }}
+      - name: Build
+        working-directory: firmware
+        run: PLATFORMIO_CORE_DIR=$PWD/.pio-core uv run --with platformio pio run
+      - uses: actions/upload-artifact@v4
+        with:
+          name: firmware
+          path: |
+            firmware/.pio/build/lights_board/firmware.uf2
+            firmware/.pio/build/lights_board/firmware.bin
+
+  emulator:
+    name: Firmware binary in rp2040js
+    needs: firmware
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: firmware
+          path: firmware/.pio/build/lights_board
+      - name: Install rp2040js
+        working-directory: firmware/emu
+        run: npm ci
+      - name: Emulator tests
+        run: uv run pytest -m slow sim/tests/test_emulator.py
