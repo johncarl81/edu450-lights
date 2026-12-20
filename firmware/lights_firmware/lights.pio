@@ -1,0 +1,31 @@
+; PIO programs for the lights + power board. lights.pio.h is the pioasm output of this file; after an edit,
+; from firmware (after one `pio run`, which fetches pioasm):
+;   .pio-core/packages/tool-pioasm-rp2040-earlephilhower/pioasm lights_firmware/lights.pio lights_firmware/lights.pio.h
+; Commit both: the Arduino-Pico build doesn't run pioasm itself.
+
+; ProfiLED output for all four arms at once. GP26..29 are the arm data lines (FR, FL, BL, BR) and GP15 the
+; shared clock, a side-set pin. Each bit-time is 4 cycles: the data changes while the clock is low and the
+; LEDs sample it on the rising edge, a full half-bit later. With the TX FIFO empty, `out` stalls with the
+; clock held low, so the clock idles low, the same level its pull-down holds while the RP2040 boots.
+.program profiled
+.side_set 1
+.wrap_target
+    out pins, 4     side 0 [1]
+    nop             side 1 [1]
+.wrap
+
+; WS2812 status LED on GP16: the Raspberry Pi pico-examples program, 10 cycles per bit at 800 kHz.
+.program ws2812
+.side_set 1
+.define public T1 2
+.define public T2 5
+.define public T3 3
+.wrap_target
+bitloop:
+    out x, 1        side 0 [T3 - 1]
+    jmp !x do_zero  side 1 [T1 - 1]
+do_one:
+    jmp bitloop     side 1 [T2 - 1]
+do_zero:
+    nop             side 0 [T2 - 1]
+.wrap
