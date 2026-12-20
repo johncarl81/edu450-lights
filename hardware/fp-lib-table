@@ -1,0 +1,4 @@
+(fp_lib_table
+  (version 7)
+  (lib (name "lights_power_board")(type "KiCad")(uri "${KIPRJMOD}/lights_power_board.pretty")(options "")(descr "EDU-450 lights board modules"))
+)
