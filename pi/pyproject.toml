@@ -1,0 +1,31 @@
+[project]
+name = "edu450-lights"
+version = "0.1.0"
+description = "Drive the EDU-450 lights + power board from a companion computer: scenes from MAVLink state, the serial protocol, and UART firmware updates."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [
+    { name = "John Ericksen" }
+]
+requires-python = ">=3.11"
+dependencies = [
+    "pymavlink>=2.4.49,<3.0.0",
+    "pyserial>=3.5,<4.0",
+]
+
+[project.scripts]
+edu450-lights = "edu450_lights.cli:main"
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
